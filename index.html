@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>RouteTW 島行導航</title>
+    <meta name="theme-color" content="#f5f7fa" />
+    <title>RouteTW 島行導航 v0.0.3</title>
     <link
       href="https://unpkg.com/maplibre-gl@5.7.0/dist/maplibre-gl.css"
       rel="stylesheet"
@@ -12,6 +13,39 @@
   </head>
   <body>
     <main id="map" aria-label="台灣地圖"></main>
+
+    <header class="navigation-bar" aria-label="導航工具">
+      <button class="map-button settings-button" type="button" aria-label="設定">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 2.94-.08-.02a1.7 1.7 0 0 0-1.77.34l-.06.06h-3.4l-.03-.08a1.7 1.7 0 0 0-1.43-1.1 1.7 1.7 0 0 0-1.53.78l-.05.07-3.4-1.97.03-.08a1.7 1.7 0 0 0-.35-1.77l-.06-.06v-3.4l.08-.03a1.7 1.7 0 0 0 1.1-1.43 1.7 1.7 0 0 0-.78-1.53l-.07-.05 1.97-3.4.08.03a1.7 1.7 0 0 0 1.77-.35l.06-.06h3.4l.03.08a1.7 1.7 0 0 0 1.43 1.1 1.7 1.7 0 0 0 1.53-.78l.05-.07 3.4 1.97-.03.08a1.7 1.7 0 0 0 .35 1.77l.06.06v3.4l-.08.03A1.7 1.7 0 0 0 19.4 15Z" />
+        </svg>
+      </button>
+
+      <form class="search-bar" id="destination-search" role="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="10.8" cy="10.8" r="6.8" />
+          <path d="m16 16 4.2 4.2" />
+        </svg>
+        <input
+          id="destination-query"
+          type="search"
+          aria-label="搜尋台灣地點或地址"
+          placeholder="搜尋地點或地址"
+          autocomplete="off"
+        />
+      </form>
+
+      <button class="map-button location-button" type="button" aria-label="目前位置">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="3.2" />
+          <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+          <circle cx="12" cy="12" r="8" />
+        </svg>
+      </button>
+    </header>
+
+    <div class="search-status" id="search-status" role="status" aria-live="polite" hidden></div>
 
     <script src="https://unpkg.com/maplibre-gl@5.7.0/dist/maplibre-gl.js"></script>
     <script src="./app.js"></script>

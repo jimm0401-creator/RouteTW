@@ -1,13 +1,223 @@
+:root {
+  color-scheme: light;
+  font-family: Inter, "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  --ink: #1d2735;
+  --muted: #7d8795;
+  --blue: #2878e8;
+  --line: #e8ebef;
+  --shadow: 0 8px 26px rgb(23 35 52 / 14%), 0 2px 6px rgb(23 35 52 / 6%);
+}
+
+* {
+  box-sizing: border-box;
+}
+
 html,
 body {
   width: 100%;
   height: 100%;
   margin: 0;
   overflow: hidden;
+  color: var(--ink);
 }
 
 #map {
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
   background: #dfe7df;
+}
+
+.navigation-bar {
+  position: fixed;
+  z-index: 5;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  width: min(660px, calc(100vw - 32px));
+  height: 60px;
+  align-items: center;
+  gap: 10px;
+  padding: 6px;
+  transform: translateX(-50%);
+  border: 1px solid rgb(255 255 255 / 82%);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 95%);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.map-button {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 46px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: #536071;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.map-button:hover {
+  background: #f0f5fc;
+  color: var(--blue);
+}
+
+.map-button:active {
+  transform: scale(.96);
+}
+
+.map-button:focus-visible,
+.search-bar:focus-within {
+  outline: 3px solid rgb(40 120 232 / 28%);
+  outline-offset: 2px;
+}
+
+.map-button svg,
+.search-bar svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.settings-button {
+  border-right: 1px solid var(--line);
+  border-radius: 12px 0 0 12px;
+}
+
+.search-bar {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 0 8px 0 12px;
+  border-radius: 12px;
+  color: var(--muted);
+}
+
+.search-status {
+  position: fixed;
+  z-index: 5;
+  top: calc(max(16px, env(safe-area-inset-top)) + 70px);
+  left: 50%;
+  width: min(440px, calc(100vw - 32px));
+  overflow: hidden;
+  padding: 10px 14px;
+  transform: translateX(-50%);
+  border: 1px solid rgb(255 255 255 / 84%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: var(--shadow);
+  color: #536071;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.search-status[data-state="error"] {
+  color: #b42318;
+}
+
+.search-bar input {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+}
+
+.search-bar input::placeholder {
+  color: #98a1ad;
+  opacity: 1;
+}
+
+.search-bar input::-webkit-search-cancel-button {
+  cursor: pointer;
+}
+
+.location-button {
+  border-radius: 13px;
+  background: #edf4ff;
+  color: var(--blue);
+}
+
+.location-button:hover {
+  background: #e2edff;
+  color: #1762c6;
+}
+
+.maplibregl-ctrl-top-right {
+  top: max(88px, calc(env(safe-area-inset-top) + 72px));
+  right: 16px;
+}
+
+.maplibregl-ctrl-group {
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 80%) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--shadow) !important;
+}
+
+.maplibregl-ctrl-group button {
+  width: 42px !important;
+  height: 42px !important;
+}
+
+@media (max-width: 520px) {
+  .navigation-bar {
+    top: max(10px, env(safe-area-inset-top));
+    width: calc(100vw - 20px);
+    height: 56px;
+    gap: 6px;
+    padding: 5px;
+    border-radius: 16px;
+  }
+
+  .map-button {
+    width: 42px;
+    height: 42px;
+    flex-basis: 42px;
+  }
+
+  .search-bar {
+    gap: 9px;
+    padding: 0 4px 0 8px;
+  }
+
+  .search-status {
+    top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+  }
+
+  .search-bar input {
+    font-size: 14px;
+  }
+
+  .maplibregl-ctrl-top-right {
+    top: max(78px, calc(env(safe-area-inset-top) + 68px));
+    right: 10px;
+  }
 }
