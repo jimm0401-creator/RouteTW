@@ -38,9 +38,12 @@ map.addControl(
 const searchForm = document.querySelector("#destination-search");
 const searchInput = document.querySelector("#destination-query");
 const searchStatus = document.querySelector("#search-status");
+const locationButton = document.querySelector("#current-location");
 let destinationMarker = null;
 let activeSearchController = null;
 let lastSearchStartedAt = 0;
+let currentLocationMarker = null;
+let locationWatchId = null;
 
 function setSearchStatus(message, state = "info") {
   searchStatus.textContent = message;
@@ -132,4 +135,65 @@ searchForm.addEventListener("submit", async (event) => {
       searchInput.removeAttribute("aria-busy");
     }
   }
+});
+
+locationButton.addEventListener("click", () => {
+  if (!navigator.geolocation) {
+    setSearchStatus("此瀏覽器不支援定位功能。", "error");
+    return;
+  }
+
+  locationButton.classList.add("is-locating");
+  locationButton.setAttribute("aria-busy", "true");
+  setSearchStatus("正在取得目前位置…");
+
+  if (locationWatchId !== null) {
+    navigator.geolocation.clearWatch(locationWatchId);
+  }
+
+  locationWatchId = navigator.geolocation.watchPosition(
+    (position) => {
+      const coordinates = [position.coords.longitude, position.coords.latitude];
+      const isFirstLocation = currentLocationMarker === null;
+
+      if (currentLocationMarker === null) {
+        const markerElement = document.createElement("div");
+        markerElement.className = "current-location-marker";
+        currentLocationMarker = new maplibregl.Marker({
+          element: markerElement
+        })
+          .setLngLat(coordinates)
+          .addTo(map);
+      } else {
+        currentLocationMarker.setLngLat(coordinates);
+      }
+
+      if (isFirstLocation) {
+        map.flyTo({ center: coordinates, zoom: 16, essential: true });
+      }
+
+      locationButton.classList.remove("is-locating");
+      locationButton.removeAttribute("aria-busy");
+      setSearchStatus("目前位置已更新");
+    },
+    (error) => {
+      locationButton.classList.remove("is-locating");
+      locationButton.removeAttribute("aria-busy");
+
+      if (error.code === error.PERMISSION_DENIED) {
+        setSearchStatus("定位權限遭拒絕，請允許瀏覽器取得位置。", "error");
+      } else if (error.code === error.POSITION_UNAVAILABLE) {
+        setSearchStatus("目前無法取得位置資訊。", "error");
+      } else if (error.code === error.TIMEOUT) {
+        setSearchStatus("取得位置逾時，請再試一次。", "error");
+      } else {
+        setSearchStatus("定位暫時無法使用。", "error");
+      }
+    },
+    {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 3000
+    }
+  );
 });

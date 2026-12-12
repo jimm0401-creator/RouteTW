@@ -170,6 +170,45 @@ body {
   color: #1762c6;
 }
 
+.location-button.is-locating {
+  color: #1762c6;
+  background: #dcecff;
+  animation: location-pulse 1.2s ease-in-out infinite;
+}
+
+.current-location-marker {
+  position: relative;
+  width: 18px;
+  height: 18px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: #2878e8;
+  box-shadow: 0 2px 8px rgb(26 95 194 / 35%);
+}
+
+.current-location-marker::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+  border: 2px solid rgb(40 120 232 / 28%);
+  border-radius: 50%;
+  animation: location-ring 1.8s ease-out infinite;
+}
+
+@keyframes location-pulse {
+  50% {
+    background: #cbdfff;
+  }
+}
+
+@keyframes location-ring {
+  70%,
+  100% {
+    inset: -16px;
+    opacity: 0;
+  }
+}
+
 .maplibregl-ctrl-top-right {
   top: max(88px, calc(env(safe-area-inset-top) + 72px));
   right: 16px;
