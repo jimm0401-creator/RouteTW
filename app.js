@@ -217,6 +217,18 @@ function displaySearchResults(results, query) {
   setSearchStatus("");
 }
 
+searchForm.addEventListener("click", (event) => {
+  if (event.target !== searchInput) searchInput.focus();
+});
+
+searchInput.addEventListener("input", () => {
+  activeSearchController?.abort();
+  activeSearchController = null;
+  searchInput.removeAttribute("aria-busy");
+  searchResults.hidden = true;
+  setSearchStatus("");
+});
+
 function renderRoute(data) {
   const routeFeature = {
     type: "Feature",

@@ -28,6 +28,7 @@ body {
 #map {
   position: fixed;
   inset: 0;
+  z-index: 0;
   width: 100%;
   height: 100%;
   background: #dfe7df;
@@ -35,7 +36,7 @@ body {
 
 .navigation-bar {
   position: fixed;
-  z-index: 5;
+  z-index: 20;
   top: max(16px, env(safe-area-inset-top));
   left: 50%;
   display: flex;
@@ -49,6 +50,7 @@ body {
   border-radius: 18px;
   background: rgb(255 255 255 / 95%);
   box-shadow: var(--shadow);
+  pointer-events: auto;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 }
@@ -100,6 +102,8 @@ body {
 }
 
 .search-bar {
+  position: relative;
+  z-index: 1;
   display: flex;
   height: 100%;
   min-width: 0;
@@ -110,6 +114,8 @@ body {
   padding: 0 8px 0 12px;
   border-radius: 12px;
   color: var(--muted);
+  cursor: text;
+  pointer-events: auto;
 }
 
 .search-status {
@@ -139,7 +145,7 @@ body {
 
 .search-results {
   position: fixed;
-  z-index: 6;
+  z-index: 15;
   top: calc(max(16px, env(safe-area-inset-top)) + 70px);
   left: 50%;
   width: min(560px, calc(100vw - 32px));
@@ -422,16 +428,23 @@ body {
 }
 
 .search-bar input {
+  position: relative;
+  z-index: 2;
   width: 100%;
   min-width: 0;
+  flex: 1;
   height: 100%;
   padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--ink);
+  cursor: text;
   font: inherit;
   font-size: 15px;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 .search-bar input::placeholder {
