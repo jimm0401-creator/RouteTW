@@ -47,6 +47,8 @@ let lastSearchStartedAt = 0;
 let currentLocationMarker = null;
 let locationWatchId = null;
 let currentCoordinates = null;
+let previousGpsCoordinates = null;
+let currentHeadingDegrees = null;
 let startPoint = null;
 let endPoint = null;
 let routeMarkers = { start: null, end: null };
@@ -57,6 +59,10 @@ let isNavigating = false;
 let navigationProgressMeters = 0;
 const routeSourceId = "routetw-route";
 const routeLayerId = "routetw-route-line";
+const navigationBar = document.querySelector(".navigation-bar");
+const routePanel = document.querySelector(".route-panel");
+const searchStatusElement = document.querySelector("#search-status");
+const searchResultsElement = document.querySelector("#search-results");
 
 const startPointLabel = document.querySelector("#start-point-label");
 const endPointLabel = document.querySelector("#end-point-label");
@@ -124,6 +130,10 @@ function clearRouteDisplay() {
   routeSummary.hidden = true;
   startNavigationButton.hidden = true;
   navigationGuidance.hidden = true;
+  navigationBar.hidden = false;
+  routePanel.hidden = false;
+  searchStatusElement.hidden = true;
+  searchResultsElement.hidden = true;
 }
 
 function setEndpoint(type, point) {
@@ -316,6 +326,37 @@ function distanceBetweenCoordinates(first, second) {
   return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
 }
 
+function bearingBetweenCoordinates(first, second) {
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const firstLatitude = radians(first[1]);
+  const secondLatitude = radians(second[1]);
+  const longitudeDifference = radians(second[0] - first[0]);
+  const y = Math.sin(longitudeDifference) * Math.cos(secondLatitude);
+  const x = Math.cos(firstLatitude) * Math.sin(secondLatitude) -
+    Math.sin(firstLatitude) * Math.cos(secondLatitude) * Math.cos(longitudeDifference);
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+
+function routeBearingAtProgress(progressMeters) {
+  const coordinates = plannedRoute?.data.geometry.coordinates || [];
+  let distanceAlongRoute = 0;
+
+  for (let index = 1; index < coordinates.length; index += 1) {
+    const start = coordinates[index - 1];
+    const end = coordinates[index];
+    const segmentDistance = distanceBetweenCoordinates(start, end);
+    if (progressMeters <= distanceAlongRoute + segmentDistance) {
+      return bearingBetweenCoordinates(start, end);
+    }
+    distanceAlongRoute += segmentDistance;
+  }
+
+  if (coordinates.length > 1) {
+    return bearingBetweenCoordinates(coordinates.at(-2), coordinates.at(-1));
+  }
+  return currentHeadingDegrees;
+}
+
 function projectOntoRoute(point, coordinates) {
   let traversedMeters = 0;
   let closestDistance = Infinity;
@@ -403,11 +444,14 @@ function updateNavigationGuidance(coordinates) {
   const nextManeuver = plannedRoute.maneuvers.find(
     (item) => item.offset > navigationProgressMeters + 20
   );
+  const arrowHeading = Number.isFinite(currentHeadingDegrees)
+    ? currentHeadingDegrees
+    : routeBearingAtProgress(navigationProgressMeters);
+  guidanceArrow.style.transform = `rotate(${arrowHeading}deg)`;
 
   if (remainingMeters <= 25) {
     guidanceDistance.textContent = "已抵達";
     guidanceName.textContent = "您已到達目的地";
-    guidanceArrow.textContent = "⚑";
   } else if (nextManeuver) {
     const distanceToManeuver = Math.max(0, nextManeuver.offset - navigationProgressMeters);
     const instruction = maneuverDescription(nextManeuver.step);
@@ -415,22 +459,24 @@ function updateNavigationGuidance(coordinates) {
       ? "即將"
       : `${formatDistance(distanceToManeuver)}後`;
     guidanceName.textContent = instruction.text;
-    guidanceArrow.textContent = instruction.arrow;
   } else {
     guidanceDistance.textContent = "沿路線繼續";
     guidanceName.textContent = "前方沒有其他轉彎";
-    guidanceArrow.textContent = "↑";
   }
 
   guidanceRemainingDistance.textContent = formatDistance(remainingMeters);
   guidanceRemainingTime.textContent = formatDuration(remainingSeconds);
-  map.easeTo({ center: coordinates, duration: 500, essential: true });
+  map.jumpTo({ center: coordinates });
 }
 
 function stopNavigation() {
   isNavigating = false;
   navigationGuidance.hidden = true;
   startNavigationButton.hidden = !plannedRoute;
+  navigationBar.hidden = false;
+  routePanel.hidden = false;
+  searchStatusElement.hidden = true;
+  searchResultsElement.hidden = true;
 }
 
 startNavigationButton.addEventListener("click", () => {
@@ -444,8 +490,12 @@ startNavigationButton.addEventListener("click", () => {
   navigationProgressMeters = 0;
   navigationGuidance.hidden = false;
   startNavigationButton.hidden = true;
-  updateNavigationGuidance(currentCoordinates);
   setSearchStatus("導航已開始，請依照畫面上的轉彎指示行駛。");
+  navigationBar.hidden = true;
+  routePanel.hidden = true;
+  searchStatusElement.hidden = true;
+  searchResultsElement.hidden = true;
+  updateNavigationGuidance(currentCoordinates);
 });
 
 document.querySelector("#stop-navigation").addEventListener("click", () => {
@@ -500,19 +550,25 @@ planRouteButton.addEventListener("click", async () => {
     url.searchParams.set("overview", "full");
     url.searchParams.set("geometries", "geojson");
     url.searchParams.set("steps", "true");
+    url.searchParams.set("alternatives", "true");
 
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) throw new Error(`OSRM returned HTTP ${response.status}`);
     const result = await response.json();
-    const route = result.routes?.[0];
-    if (result.code !== "Ok" || !route?.geometry?.coordinates?.length) {
+    const routes = result.routes?.filter((route) =>
+      Number.isFinite(route.duration) && route.geometry?.coordinates?.length
+    ) || [];
+    if (result.code !== "Ok" || routes.length === 0) {
       setSearchStatus("找不到這兩個地點之間的可行路線。", "error");
       return;
     }
 
     if (startPoint !== requestedStart || endPoint !== requestedEnd) return;
+    const route = routes.reduce((fastest, candidate) =>
+      candidate.duration < fastest.duration ? candidate : fastest
+    );
     renderRoute(route);
-    setSearchStatus("路線規劃完成。");
+    setSearchStatus("已選擇預估時間最短的路線。");
   } catch (error) {
     if (error.name === "AbortError") return;
     console.error("Route planning failed:", error);
@@ -601,7 +657,19 @@ locationButton.addEventListener("click", () => {
     (position) => {
       const coordinates = [position.coords.longitude, position.coords.latitude];
       const isFirstLocation = currentLocationMarker === null;
+      const reportedHeading = position.coords.heading;
+      if (Number.isFinite(reportedHeading) && reportedHeading >= 0) {
+        currentHeadingDegrees = reportedHeading;
+      } else if (
+        previousGpsCoordinates &&
+        distanceBetweenCoordinates(previousGpsCoordinates, coordinates) >= 2
+      ) {
+        currentHeadingDegrees = bearingBetweenCoordinates(previousGpsCoordinates, coordinates);
+      } else if (isNavigating) {
+        currentHeadingDegrees = routeBearingAtProgress(navigationProgressMeters);
+      }
       currentCoordinates = coordinates;
+      previousGpsCoordinates = coordinates;
 
       if (currentLocationMarker === null) {
         const markerElement = document.createElement("div");
@@ -628,7 +696,7 @@ locationButton.addEventListener("click", () => {
       if (isNavigating) updateNavigationGuidance(coordinates);
       locationButton.classList.remove("is-locating");
       locationButton.removeAttribute("aria-busy");
-      setSearchStatus("目前位置已更新");
+      if (!isNavigating) setSearchStatus("目前位置已更新");
     },
     (error) => {
       locationButton.classList.remove("is-locating");
@@ -646,8 +714,8 @@ locationButton.addEventListener("click", () => {
     },
     {
       enableHighAccuracy: true,
-      timeout: 10000,
-      maximumAge: 3000
+      timeout: 60000,
+      maximumAge: 0
     }
   );
 });

@@ -430,9 +430,10 @@ body {
 .navigation-guidance {
   position: fixed;
   z-index: 8;
-  top: max(92px, calc(env(safe-area-inset-top) + 78px));
-  left: 22px;
-  width: min(390px, calc(100vw - 44px));
+  top: max(16px, calc(env(safe-area-inset-top) + 16px));
+  right: 22px;
+  left: auto;
+  width: min(468px, calc(100vw - 44px));
   overflow: hidden;
   border: 1px solid rgb(255 255 255 / 84%);
   border-radius: 18px;
@@ -462,6 +463,19 @@ body {
   background: var(--blue);
   font-size: 32px;
   font-weight: 700;
+}
+
+.guidance-arrow svg {
+  width: 30px;
+  height: 30px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.5;
+  transform: rotate(0deg);
+  transition: transform 180ms ease-out;
 }
 
 .guidance-instruction {
@@ -707,9 +721,10 @@ body {
   }
 
   .navigation-guidance {
-    top: max(76px, calc(env(safe-area-inset-top) + 68px));
+    top: max(10px, calc(env(safe-area-inset-top) + 10px));
+    right: 10px;
     left: 10px;
-    width: min(390px, calc(100vw - 20px));
+    width: auto;
   }
 
   .route-panel {

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f5f7fa" />
-    <title>RouteTW 島行導航 v0.0.7</title>
+    <title>RouteTW 島行導航 v0.0.8</title>
     <link
       href="https://unpkg.com/maplibre-gl@5.7.0/dist/maplibre-gl.css"
       rel="stylesheet"
@@ -63,7 +63,7 @@
           <p class="route-eyebrow">ROUTE PLANNER</p>
           <h1>路線規劃</h1>
         </div>
-        <span class="route-mode">汽車</span>
+        <span class="route-mode">汽車・最短時間</span>
       </div>
 
       <div class="route-point">
@@ -86,7 +86,7 @@
       </div>
 
       <button class="route-submit" id="plan-route" type="button" disabled>
-        規劃路線
+        規劃最快路線
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 12h14M13 6l6 6-6 6" />
         </svg>
@@ -113,7 +113,11 @@
 
     <section class="navigation-guidance" id="navigation-guidance" aria-live="polite" hidden>
       <div class="guidance-maneuver">
-        <span class="guidance-arrow" id="guidance-arrow" aria-hidden="true">↑</span>
+        <span class="guidance-arrow" aria-hidden="true">
+          <svg id="guidance-arrow" viewBox="0 0 24 24">
+            <path d="M12 20V4m0 0 7 7m-7-7-7 7" />
+          </svg>
+        </span>
         <div class="guidance-instruction">
           <strong id="guidance-distance">準備出發</strong>
           <span id="guidance-name">沿路線行駛</span>
