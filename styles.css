@@ -137,6 +137,194 @@ body {
   color: #b42318;
 }
 
+.route-panel {
+  position: fixed;
+  z-index: 4;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  left: 22px;
+  width: min(366px, calc(100vw - 44px));
+  padding: 18px;
+  border: 1px solid rgb(255 255 255 / 84%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 96%);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.route-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.route-eyebrow {
+  margin: 0 0 3px;
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+
+.route-panel-heading h1 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.3;
+}
+
+.route-mode {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: #f0f4f8;
+  color: #5c6878;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.route-point {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.point-badge {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border-radius: 9px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.point-a {
+  background: #21a574;
+}
+
+.point-b {
+  background: var(--blue);
+}
+
+.point-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 3px;
+}
+
+.point-copy strong {
+  font-size: 13px;
+}
+
+.point-copy span {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.point-select {
+  flex: 0 0 auto;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: #536071;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.point-select:hover,
+.point-select.is-active {
+  border-color: #b9d3f8;
+  background: #f0f6ff;
+  color: var(--blue);
+}
+
+.route-connector {
+  width: 1px;
+  height: 14px;
+  margin: 3px 0 3px 13px;
+  border-left: 1px dashed #c5ccd5;
+}
+
+.route-submit {
+  display: flex;
+  width: 100%;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 15px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--blue);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 750;
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.route-submit svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.route-submit:not(:disabled):hover {
+  background: #1767d2;
+}
+
+.route-submit:not(:disabled):active {
+  transform: scale(.99);
+}
+
+.route-submit:disabled {
+  background: #d7dce3;
+  color: #8993a1;
+  cursor: not-allowed;
+}
+
+.route-summary {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.route-summary > div {
+  display: grid;
+  gap: 4px;
+}
+
+.route-summary span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.route-summary strong {
+  color: var(--ink);
+  font-size: 17px;
+}
+
+.route-map-select {
+  cursor: crosshair;
+}
+
 .search-bar input {
   width: 100%;
   min-width: 0;
@@ -193,6 +381,27 @@ body {
   border: 2px solid rgb(40 120 232 / 28%);
   border-radius: 50%;
   animation: location-ring 1.8s ease-out infinite;
+}
+
+.route-point-marker {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 2px 8px rgb(23 35 52 / 28%);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.route-point-marker-start {
+  background: #21a574;
+}
+
+.route-point-marker-end {
+  background: var(--blue);
 }
 
 @keyframes location-pulse {
@@ -258,5 +467,13 @@ body {
   .maplibregl-ctrl-top-right {
     top: max(78px, calc(env(safe-area-inset-top) + 68px));
     right: 10px;
+  }
+
+  .route-panel {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: 10px;
+    width: min(366px, calc(100vw - 20px));
+    padding: 15px;
+    border-radius: 17px;
   }
 }

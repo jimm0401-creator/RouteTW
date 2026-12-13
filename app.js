@@ -39,11 +39,26 @@ const searchForm = document.querySelector("#destination-search");
 const searchInput = document.querySelector("#destination-query");
 const searchStatus = document.querySelector("#search-status");
 const locationButton = document.querySelector("#current-location");
-let destinationMarker = null;
 let activeSearchController = null;
 let lastSearchStartedAt = 0;
 let currentLocationMarker = null;
 let locationWatchId = null;
+let startPoint = null;
+let endPoint = null;
+let routeMarkers = { start: null, end: null };
+let selectingEndpoint = null;
+let routeRequestController = null;
+const routeSourceId = "routetw-route";
+const routeLayerId = "routetw-route-line";
+
+const startPointLabel = document.querySelector("#start-point-label");
+const endPointLabel = document.querySelector("#end-point-label");
+const selectStartButton = document.querySelector("#select-start");
+const selectEndButton = document.querySelector("#select-end");
+const planRouteButton = document.querySelector("#plan-route");
+const routeSummary = document.querySelector("#route-summary");
+const routeDistance = document.querySelector("#route-distance");
+const routeDuration = document.querySelector("#route-duration");
 
 function setSearchStatus(message, state = "info") {
   searchStatus.textContent = message;
@@ -68,6 +83,177 @@ function waitForSearchSlot(milliseconds, signal) {
     signal.addEventListener("abort", abort, { once: true });
   });
 }
+
+function formatDistance(meters) {
+  if (meters >= 1000) return `${(meters / 1000).toFixed(1)} 公里`;
+  return `${Math.round(meters)} 公尺`;
+}
+
+function formatDuration(seconds) {
+  const totalMinutes = Math.round(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${Math.max(1, minutes)} 分鐘`;
+  return minutes === 0 ? `${hours} 小時` : `${hours} 小時 ${minutes} 分`;
+}
+
+function clearRouteDisplay() {
+  const source = map.getSource(routeSourceId);
+  if (source) {
+    source.setData({
+      type: "FeatureCollection",
+      features: []
+    });
+  }
+  routeSummary.hidden = true;
+}
+
+function setEndpoint(type, point) {
+  routeRequestController?.abort();
+  routeRequestController = null;
+  selectingEndpoint = null;
+  selectStartButton.classList.remove("is-active");
+  selectEndButton.classList.remove("is-active");
+  map.getCanvas().classList.remove("route-map-select");
+  clearRouteDisplay();
+
+  const endpoint = {
+    coordinates: point.coordinates,
+    label: point.label
+  };
+  const isStart = type === "start";
+  if (isStart) {
+    startPoint = endpoint;
+    startPointLabel.textContent = endpoint.label;
+  } else {
+    endPoint = endpoint;
+    endPointLabel.textContent = endpoint.label;
+  }
+
+  routeMarkers[type]?.remove();
+  const markerElement = document.createElement("div");
+  markerElement.className = `route-point-marker route-point-marker-${type}`;
+  markerElement.textContent = isStart ? "A" : "B";
+  routeMarkers[type] = new maplibregl.Marker({ element: markerElement, anchor: "center" })
+    .setLngLat(endpoint.coordinates)
+    .addTo(map);
+  planRouteButton.disabled = !startPoint || !endPoint;
+}
+
+function renderRoute(data) {
+  const routeFeature = {
+    type: "Feature",
+    properties: {},
+    geometry: data.geometry
+  };
+  const source = map.getSource(routeSourceId);
+
+  if (source) {
+    source.setData(routeFeature);
+  } else {
+    map.addSource(routeSourceId, {
+      type: "geojson",
+      data: routeFeature
+    });
+    map.addLayer({
+      id: routeLayerId,
+      type: "line",
+      source: routeSourceId,
+      layout: {
+        "line-cap": "round",
+        "line-join": "round"
+      },
+      paint: {
+        "line-color": "#2878e8",
+        "line-width": 6,
+        "line-opacity": 0.9
+      }
+    });
+  }
+
+  routeSummary.hidden = false;
+  routeDistance.textContent = formatDistance(data.distance);
+  routeDuration.textContent = formatDuration(data.duration);
+  const coordinates = data.geometry.coordinates;
+  const bounds = coordinates.reduce(
+    (result, coordinate) => result.extend(coordinate),
+    new maplibregl.LngLatBounds(coordinates[0], coordinates[0])
+  );
+  map.fitBounds(bounds, { padding: { top: 110, right: 70, bottom: 300, left: 70 }, maxZoom: 15 });
+}
+
+selectStartButton.addEventListener("click", () => {
+  selectingEndpoint = "start";
+  selectStartButton.classList.add("is-active");
+  selectEndButton.classList.remove("is-active");
+  map.getCanvas().classList.add("route-map-select");
+  setSearchStatus("請在地圖上點選起點 A。");
+});
+
+selectEndButton.addEventListener("click", () => {
+  selectingEndpoint = "end";
+  selectEndButton.classList.add("is-active");
+  selectStartButton.classList.remove("is-active");
+  map.getCanvas().classList.add("route-map-select");
+  setSearchStatus("請在地圖上點選目的地 B。");
+});
+
+map.on("click", (event) => {
+  if (!selectingEndpoint) return;
+  const type = selectingEndpoint;
+  const coordinates = [event.lngLat.lng, event.lngLat.lat];
+  setEndpoint(type, {
+    coordinates,
+    label: `${event.lngLat.lat.toFixed(5)}, ${event.lngLat.lng.toFixed(5)}`
+  });
+  setSearchStatus(type === "start" ? "起點 A 已設定。" : "目的地 B 已設定。");
+});
+
+planRouteButton.addEventListener("click", async () => {
+  if (!startPoint || !endPoint || planRouteButton.disabled) return;
+  routeRequestController?.abort();
+  const controller = new AbortController();
+  routeRequestController = controller;
+  const requestedStart = startPoint;
+  const requestedEnd = endPoint;
+  planRouteButton.disabled = true;
+  planRouteButton.setAttribute("aria-busy", "true");
+  setSearchStatus("正在使用 OSRM 規劃路線…");
+
+  try {
+    const [startLng, startLat] = requestedStart.coordinates;
+    const [endLng, endLat] = requestedEnd.coordinates;
+    const url = new URL(
+      `https://router.project-osrm.org/route/v1/driving/${startLng},${startLat};${endLng},${endLat}`
+    );
+    url.searchParams.set("overview", "full");
+    url.searchParams.set("geometries", "geojson");
+    url.searchParams.set("steps", "false");
+
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`OSRM returned HTTP ${response.status}`);
+    const result = await response.json();
+    const route = result.routes?.[0];
+    if (result.code !== "Ok" || !route?.geometry?.coordinates?.length) {
+      setSearchStatus("找不到這兩個地點之間的可行路線。", "error");
+      return;
+    }
+
+    if (startPoint !== requestedStart || endPoint !== requestedEnd) return;
+    renderRoute(route);
+    setSearchStatus("路線規劃完成。");
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    console.error("Route planning failed:", error);
+    setSearchStatus("路線服務暫時無法使用，請稍後再試。", "error");
+  } finally {
+    if (routeRequestController === controller) {
+      routeRequestController = null;
+      planRouteButton.disabled = !startPoint || !endPoint;
+      planRouteButton.removeAttribute("aria-busy");
+    }
+  }
+});
 
 searchForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -120,10 +306,10 @@ searchForm.addEventListener("submit", async (event) => {
 
     const coordinates = [longitude, latitude];
     map.flyTo({ center: coordinates, zoom: 15, essential: true });
-    destinationMarker?.remove();
-    destinationMarker = new maplibregl.Marker({ color: "#2878e8" })
-      .setLngLat(coordinates)
-      .addTo(map);
+    setEndpoint("end", {
+      coordinates,
+      label: result.name || result.display_name || query
+    });
     setSearchStatus(`已移至：${result.name || result.display_name || query}`);
   } catch (error) {
     if (error.name === "AbortError") return;
@@ -172,6 +358,12 @@ locationButton.addEventListener("click", () => {
         map.flyTo({ center: coordinates, zoom: 16, essential: true });
       }
 
+      if (isFirstLocation) {
+        setEndpoint("start", {
+          coordinates,
+          label: "目前位置"
+        });
+      }
       locationButton.classList.remove("is-locating");
       locationButton.removeAttribute("aria-busy");
       setSearchStatus("目前位置已更新");

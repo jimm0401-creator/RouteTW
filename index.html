@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f5f7fa" />
-    <title>RouteTW 島行導航 v0.0.4</title>
+    <title>RouteTW 島行導航 v0.0.5</title>
     <link
       href="https://unpkg.com/maplibre-gl@5.7.0/dist/maplibre-gl.css"
       rel="stylesheet"
@@ -46,6 +46,54 @@
     </header>
 
     <div class="search-status" id="search-status" role="status" aria-live="polite" hidden></div>
+
+    <section class="route-panel" aria-label="路線規劃">
+      <div class="route-panel-heading">
+        <div>
+          <p class="route-eyebrow">ROUTE PLANNER</p>
+          <h1>路線規劃</h1>
+        </div>
+        <span class="route-mode">汽車</span>
+      </div>
+
+      <div class="route-point">
+        <span class="point-badge point-a" aria-hidden="true">A</span>
+        <div class="point-copy">
+          <strong>起點</strong>
+          <span id="start-point-label">尚未選取</span>
+        </div>
+        <button class="point-select" id="select-start" type="button">選起點</button>
+      </div>
+
+      <div class="route-connector" aria-hidden="true"></div>
+
+      <div class="route-point">
+        <span class="point-badge point-b" aria-hidden="true">B</span>
+        <div class="point-copy">
+          <strong>目的地</strong>
+          <span id="end-point-label">搜尋或在地圖選取</span>
+        </div>
+        <button class="point-select" id="select-end" type="button">選目的地</button>
+      </div>
+
+      <button class="route-submit" id="plan-route" type="button" disabled>
+        規劃路線
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 12h14M13 6l6 6-6 6" />
+        </svg>
+      </button>
+
+      <div class="route-summary" id="route-summary" aria-live="polite" hidden>
+        <div>
+          <span>距離</span>
+          <strong id="route-distance">—</strong>
+        </div>
+        <div>
+          <span>預估時間</span>
+          <strong id="route-duration">—</strong>
+        </div>
+      </div>
+    </section>
 
     <script src="https://unpkg.com/maplibre-gl@5.7.0/dist/maplibre-gl.js"></script>
     <script src="./app.js"></script>
