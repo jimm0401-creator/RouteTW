@@ -137,6 +137,102 @@ body {
   color: #b42318;
 }
 
+.search-results {
+  position: fixed;
+  z-index: 6;
+  top: calc(max(16px, env(safe-area-inset-top)) + 70px);
+  left: 50%;
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(52vh, 480px);
+  overflow: hidden;
+  transform: translateX(-50%);
+  border: 1px solid rgb(255 255 255 / 84%);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 97%);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.search-results-heading {
+  margin: 0;
+  padding: 12px 15px 9px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.search-results-list {
+  max-height: calc(min(52vh, 480px) - 38px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.search-result {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 15px;
+  border: 0;
+  border-top: 1px solid #f0f2f5;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.search-result:hover,
+.search-result:focus-visible {
+  outline: 0;
+  background: #f3f7fd;
+}
+
+.search-result-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  place-items: center;
+  border-radius: 10px;
+  background: #edf4ff;
+  color: var(--blue);
+  font-size: 15px;
+}
+
+.search-result-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+
+.search-result-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.search-result-address {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  text-overflow: ellipsis;
+}
+
+.exact-match-badge {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #e7f6ef;
+  color: #178153;
+  font-size: 10px;
+  font-weight: 750;
+}
+
 .route-panel {
   position: fixed;
   z-index: 4;
@@ -458,6 +554,16 @@ body {
 
   .search-status {
     top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+  }
+
+  .search-results {
+    top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+    width: calc(100vw - 20px);
+    max-height: 44vh;
+  }
+
+  .search-results-list {
+    max-height: calc(44vh - 38px);
   }
 
   .search-bar input {

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f5f7fa" />
-    <title>RouteTW 島行導航 v0.0.5</title>
+    <title>RouteTW 島行導航 v0.0.6</title>
     <link
       href="https://unpkg.com/maplibre-gl@5.7.0/dist/maplibre-gl.css"
       rel="stylesheet"
@@ -46,6 +46,16 @@
     </header>
 
     <div class="search-status" id="search-status" role="status" aria-live="polite" hidden></div>
+    <section
+      class="search-results"
+      id="search-results"
+      aria-label="搜尋結果"
+      aria-live="polite"
+      hidden
+    >
+      <p class="search-results-heading" id="search-results-heading"></p>
+      <div class="search-results-list" id="search-results-list"></div>
+    </section>
 
     <section class="route-panel" aria-label="路線規劃">
       <div class="route-panel-heading">
@@ -59,10 +69,9 @@
       <div class="route-point">
         <span class="point-badge point-a" aria-hidden="true">A</span>
         <div class="point-copy">
-          <strong>起點</strong>
-          <span id="start-point-label">尚未選取</span>
+          <strong>起點・GPS 目前位置</strong>
+          <span id="start-point-label">請先按右上方定位按鈕</span>
         </div>
-        <button class="point-select" id="select-start" type="button">選起點</button>
       </div>
 
       <div class="route-connector" aria-hidden="true"></div>

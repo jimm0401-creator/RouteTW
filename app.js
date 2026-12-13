@@ -38,11 +38,15 @@ map.addControl(
 const searchForm = document.querySelector("#destination-search");
 const searchInput = document.querySelector("#destination-query");
 const searchStatus = document.querySelector("#search-status");
+const searchResults = document.querySelector("#search-results");
+const searchResultsHeading = document.querySelector("#search-results-heading");
+const searchResultsList = document.querySelector("#search-results-list");
 const locationButton = document.querySelector("#current-location");
 let activeSearchController = null;
 let lastSearchStartedAt = 0;
 let currentLocationMarker = null;
 let locationWatchId = null;
+let currentCoordinates = null;
 let startPoint = null;
 let endPoint = null;
 let routeMarkers = { start: null, end: null };
@@ -53,7 +57,6 @@ const routeLayerId = "routetw-route-line";
 
 const startPointLabel = document.querySelector("#start-point-label");
 const endPointLabel = document.querySelector("#end-point-label");
-const selectStartButton = document.querySelector("#select-start");
 const selectEndButton = document.querySelector("#select-end");
 const planRouteButton = document.querySelector("#plan-route");
 const routeSummary = document.querySelector("#route-summary");
@@ -112,9 +115,9 @@ function setEndpoint(type, point) {
   routeRequestController?.abort();
   routeRequestController = null;
   selectingEndpoint = null;
-  selectStartButton.classList.remove("is-active");
   selectEndButton.classList.remove("is-active");
   map.getCanvas().classList.remove("route-map-select");
+  searchResults.hidden = true;
   clearRouteDisplay();
 
   const endpoint = {
@@ -138,6 +141,80 @@ function setEndpoint(type, point) {
     .setLngLat(endpoint.coordinates)
     .addTo(map);
   planRouteButton.disabled = !startPoint || !endPoint;
+}
+
+function normalizeSearchText(value) {
+  return value
+    .normalize("NFKC")
+    .toLocaleLowerCase("zh-TW")
+    .replace(/[\s,，、]/g, "");
+}
+
+function isExactSearchMatch(result, query) {
+  const normalizedQuery = normalizeSearchText(query);
+  const addressValues = Object.values(result.address || {});
+  return [result.name, result.display_name, ...addressValues]
+    .filter(Boolean)
+    .some((value) => normalizeSearchText(String(value)) === normalizedQuery);
+}
+
+function displaySearchResults(results, query) {
+  const rankedResults = results
+    .map((result, index) => ({ result, index, exact: isExactSearchMatch(result, query) }))
+    .sort((left, right) => Number(right.exact) - Number(left.exact) || left.index - right.index);
+  const exactCount = rankedResults.filter((item) => item.exact).length;
+  searchResultsHeading.textContent = exactCount
+    ? `找到 ${results.length} 筆結果，其中 ${exactCount} 筆完全符合「${query}」`
+    : `找到 ${results.length} 筆相近結果，未找到完全相同的名稱或地址`;
+  searchResultsList.replaceChildren();
+
+  rankedResults.forEach(({ result, exact }) => {
+    const item = document.createElement("button");
+    item.className = "search-result";
+    item.type = "button";
+
+    const icon = document.createElement("span");
+    icon.className = "search-result-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "⌖";
+
+    const copy = document.createElement("span");
+    copy.className = "search-result-copy";
+
+    const name = document.createElement("span");
+    name.className = "search-result-name";
+    name.append(document.createTextNode(
+      result.name || result.display_name?.split(",")[0] || query
+    ));
+    if (exact) {
+      const badge = document.createElement("span");
+      badge.className = "exact-match-badge";
+      badge.textContent = "完全符合";
+      name.append(badge);
+    }
+
+    const address = document.createElement("span");
+    address.className = "search-result-address";
+    address.textContent = result.display_name || "台灣地點";
+    copy.append(name, address);
+    item.append(icon, copy);
+    item.addEventListener("click", () => {
+      const coordinates = [Number(result.lon), Number(result.lat)];
+      if (!coordinates.every(Number.isFinite)) {
+        setSearchStatus("搜尋結果座標無效，請改選其他地點。", "error");
+        return;
+      }
+
+      const label = result.name || result.display_name || query;
+      setEndpoint("end", { coordinates, label });
+      map.flyTo({ center: coordinates, zoom: 15, essential: true });
+      setSearchStatus(`已設定目的地：${label}`);
+    });
+    searchResultsList.append(item);
+  });
+
+  searchResults.hidden = false;
+  setSearchStatus("");
 }
 
 function renderRoute(data) {
@@ -182,18 +259,9 @@ function renderRoute(data) {
   map.fitBounds(bounds, { padding: { top: 110, right: 70, bottom: 300, left: 70 }, maxZoom: 15 });
 }
 
-selectStartButton.addEventListener("click", () => {
-  selectingEndpoint = "start";
-  selectStartButton.classList.add("is-active");
-  selectEndButton.classList.remove("is-active");
-  map.getCanvas().classList.add("route-map-select");
-  setSearchStatus("請在地圖上點選起點 A。");
-});
-
 selectEndButton.addEventListener("click", () => {
   selectingEndpoint = "end";
   selectEndButton.classList.add("is-active");
-  selectStartButton.classList.remove("is-active");
   map.getCanvas().classList.add("route-map-select");
   setSearchStatus("請在地圖上點選目的地 B。");
 });
@@ -210,7 +278,16 @@ map.on("click", (event) => {
 });
 
 planRouteButton.addEventListener("click", async () => {
-  if (!startPoint || !endPoint || planRouteButton.disabled) return;
+  if (!endPoint || planRouteButton.disabled) return;
+  if (!currentCoordinates) {
+    setSearchStatus("請先取得 GPS 目前位置，才能規劃路線。", "error");
+    return;
+  }
+
+  setEndpoint("start", {
+    coordinates: currentCoordinates,
+    label: "GPS 目前位置"
+  });
   routeRequestController?.abort();
   const controller = new AbortController();
   routeRequestController = controller;
@@ -269,6 +346,7 @@ searchForm.addEventListener("submit", async (event) => {
   const controller = new AbortController();
   activeSearchController = controller;
   searchInput.setAttribute("aria-busy", "true");
+  searchResults.hidden = true;
   setSearchStatus("正在搜尋台灣地點…");
 
   try {
@@ -280,7 +358,8 @@ searchForm.addEventListener("submit", async (event) => {
     url.searchParams.set("q", query);
     url.searchParams.set("format", "jsonv2");
     url.searchParams.set("countrycodes", "tw");
-    url.searchParams.set("limit", "1");
+    url.searchParams.set("limit", "10");
+    url.searchParams.set("addressdetails", "1");
     url.searchParams.set("accept-language", "zh-TW");
 
     const response = await fetch(url, {
@@ -297,20 +376,7 @@ searchForm.addEventListener("submit", async (event) => {
       return;
     }
 
-    const result = results[0];
-    const longitude = Number(result.lon);
-    const latitude = Number(result.lat);
-    if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
-      throw new Error("Nominatim returned invalid coordinates");
-    }
-
-    const coordinates = [longitude, latitude];
-    map.flyTo({ center: coordinates, zoom: 15, essential: true });
-    setEndpoint("end", {
-      coordinates,
-      label: result.name || result.display_name || query
-    });
-    setSearchStatus(`已移至：${result.name || result.display_name || query}`);
+    displaySearchResults(results, query);
   } catch (error) {
     if (error.name === "AbortError") return;
     console.error("Destination search failed:", error);
@@ -341,6 +407,7 @@ locationButton.addEventListener("click", () => {
     (position) => {
       const coordinates = [position.coords.longitude, position.coords.latitude];
       const isFirstLocation = currentLocationMarker === null;
+      currentCoordinates = coordinates;
 
       if (currentLocationMarker === null) {
         const markerElement = document.createElement("div");
@@ -361,7 +428,7 @@ locationButton.addEventListener("click", () => {
       if (isFirstLocation) {
         setEndpoint("start", {
           coordinates,
-          label: "目前位置"
+          label: "GPS 目前位置"
         });
       }
       locationButton.classList.remove("is-locating");
