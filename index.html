@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f5f7fa" />
-    <title>RouteTW 島行導航 v0.0.6</title>
+    <title>RouteTW 島行導航 v0.0.7</title>
     <link
       href="https://unpkg.com/maplibre-gl@5.7.0/dist/maplibre-gl.css"
       rel="stylesheet"
@@ -101,6 +101,34 @@
           <span>預估時間</span>
           <strong id="route-duration">—</strong>
         </div>
+      </div>
+
+      <button class="start-navigation-button" id="start-navigation" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m8 5 11 7-11 7V5Z" />
+        </svg>
+        開始導航
+      </button>
+    </section>
+
+    <section class="navigation-guidance" id="navigation-guidance" aria-live="polite" hidden>
+      <div class="guidance-maneuver">
+        <span class="guidance-arrow" id="guidance-arrow" aria-hidden="true">↑</span>
+        <div class="guidance-instruction">
+          <strong id="guidance-distance">準備出發</strong>
+          <span id="guidance-name">沿路線行駛</span>
+        </div>
+      </div>
+      <div class="guidance-details">
+        <div>
+          <span>剩餘距離</span>
+          <strong id="guidance-remaining-distance">—</strong>
+        </div>
+        <div>
+          <span>預估時間</span>
+          <strong id="guidance-remaining-time">—</strong>
+        </div>
+        <button id="stop-navigation" type="button">結束</button>
       </div>
     </section>
 

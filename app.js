@@ -52,6 +52,9 @@ let endPoint = null;
 let routeMarkers = { start: null, end: null };
 let selectingEndpoint = null;
 let routeRequestController = null;
+let plannedRoute = null;
+let isNavigating = false;
+let navigationProgressMeters = 0;
 const routeSourceId = "routetw-route";
 const routeLayerId = "routetw-route-line";
 
@@ -62,6 +65,13 @@ const planRouteButton = document.querySelector("#plan-route");
 const routeSummary = document.querySelector("#route-summary");
 const routeDistance = document.querySelector("#route-distance");
 const routeDuration = document.querySelector("#route-duration");
+const startNavigationButton = document.querySelector("#start-navigation");
+const navigationGuidance = document.querySelector("#navigation-guidance");
+const guidanceArrow = document.querySelector("#guidance-arrow");
+const guidanceDistance = document.querySelector("#guidance-distance");
+const guidanceName = document.querySelector("#guidance-name");
+const guidanceRemainingDistance = document.querySelector("#guidance-remaining-distance");
+const guidanceRemainingTime = document.querySelector("#guidance-remaining-time");
 
 function setSearchStatus(message, state = "info") {
   searchStatus.textContent = message;
@@ -108,7 +118,12 @@ function clearRouteDisplay() {
       features: []
     });
   }
+  plannedRoute = null;
+  isNavigating = false;
+  navigationProgressMeters = 0;
   routeSummary.hidden = true;
+  startNavigationButton.hidden = true;
+  navigationGuidance.hidden = true;
 }
 
 function setEndpoint(type, point) {
@@ -263,6 +278,24 @@ function renderRoute(data) {
   routeSummary.hidden = false;
   routeDistance.textContent = formatDistance(data.distance);
   routeDuration.textContent = formatDuration(data.duration);
+  const maneuvers = [];
+  let stepOffset = 0;
+  for (const leg of data.legs || []) {
+    for (const step of leg.steps || []) {
+      if (step.maneuver?.type !== "depart") {
+        maneuvers.push({
+          offset: stepOffset,
+          step
+        });
+      }
+      stepOffset += Number(step.distance) || 0;
+    }
+  }
+  plannedRoute = { data, maneuvers };
+  navigationProgressMeters = 0;
+  isNavigating = false;
+  navigationGuidance.hidden = true;
+  startNavigationButton.hidden = false;
   const coordinates = data.geometry.coordinates;
   const bounds = coordinates.reduce(
     (result, coordinate) => result.extend(coordinate),
@@ -270,6 +303,155 @@ function renderRoute(data) {
   );
   map.fitBounds(bounds, { padding: { top: 110, right: 70, bottom: 300, left: 70 }, maxZoom: 15 });
 }
+
+function distanceBetweenCoordinates(first, second) {
+  const radians = (degrees) => degrees * Math.PI / 180;
+  const latitudeDifference = radians(second[1] - first[1]);
+  const longitudeDifference = radians(second[0] - first[0]);
+  const latitude1 = radians(first[1]);
+  const latitude2 = radians(second[1]);
+  const haversine =
+    Math.sin(latitudeDifference / 2) ** 2 +
+    Math.cos(latitude1) * Math.cos(latitude2) * Math.sin(longitudeDifference / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
+function projectOntoRoute(point, coordinates) {
+  let traversedMeters = 0;
+  let closestDistance = Infinity;
+  let closestProgress = 0;
+
+  for (let index = 1; index < coordinates.length; index += 1) {
+    const start = coordinates[index - 1];
+    const end = coordinates[index];
+    const meanLatitude = (start[1] + end[1] + point[1]) / 3;
+    const longitudeScale = 111320 * Math.cos(meanLatitude * Math.PI / 180);
+    const latitudeScale = 110540;
+    const startX = start[0] * longitudeScale;
+    const startY = start[1] * latitudeScale;
+    const segmentX = (end[0] - start[0]) * longitudeScale;
+    const segmentY = (end[1] - start[1]) * latitudeScale;
+    const pointX = point[0] * longitudeScale;
+    const pointY = point[1] * latitudeScale;
+    const segmentLength = Math.hypot(segmentX, segmentY);
+    if (segmentLength === 0) continue;
+
+    const ratio = Math.max(0, Math.min(1,
+      ((pointX - startX) * segmentX + (pointY - startY) * segmentY) /
+      (segmentLength * segmentLength)
+    ));
+    const projectedX = startX + ratio * segmentX;
+    const projectedY = startY + ratio * segmentY;
+    const distance = Math.hypot(pointX - projectedX, pointY - projectedY);
+    if (distance < closestDistance) {
+      closestDistance = distance;
+      closestProgress = traversedMeters + ratio * segmentLength;
+    }
+    traversedMeters += segmentLength;
+  }
+
+  return closestProgress;
+}
+
+function maneuverDescription(step) {
+  const maneuver = step.maneuver || {};
+  const direction = {
+    left: "左轉",
+    "slight left": "靠左行駛",
+    "sharp left": "大幅左轉",
+    right: "右轉",
+    "slight right": "靠右行駛",
+    "sharp right": "大幅右轉",
+    straight: "直行",
+    uturn: "迴轉"
+  }[maneuver.modifier] || "繼續行駛";
+  const road = step.name ? `進入${step.name}` : direction;
+
+  if (maneuver.type === "arrive") return { text: "抵達目的地", arrow: "⚑" };
+  if (maneuver.type === "roundabout" || maneuver.type === "rotary") {
+    const exit = maneuver.exit ? `第 ${maneuver.exit} 個出口` : "指定出口";
+    return { text: `進入圓環，從${exit}離開`, arrow: "↻" };
+  }
+  if (maneuver.type === "depart") return { text: road, arrow: "↑" };
+  if (maneuver.type === "merge") return { text: step.name ? `匯入${step.name}` : "匯入車流", arrow: "↗" };
+  if (maneuver.type === "on ramp") return { text: step.name ? `進入${step.name}匝道` : "進入匝道", arrow: "↗" };
+  if (maneuver.type === "off ramp") return { text: step.name ? `駛出匝道，進入${step.name}` : "駛出匝道", arrow: "↗" };
+  if (maneuver.type === "fork") return { text: `岔路${direction}`, arrow: maneuver.modifier?.includes("left") ? "↖" : "↗" };
+  if (maneuver.type === "end of road") return { text: `路底${direction}`, arrow: maneuver.modifier?.includes("left") ? "↰" : "↱" };
+  if (maneuver.type === "turn" || maneuver.type === "continue" || maneuver.type === "new name") {
+    if (maneuver.modifier === "straight" && step.name) {
+      return { text: `沿${step.name}直行`, arrow: "↑" };
+    }
+    return {
+      text: step.name ? `${direction}進入${step.name}` : direction,
+      arrow: maneuver.modifier?.includes("left") ? "↰" : maneuver.modifier?.includes("right") ? "↱" : "↑"
+    };
+  }
+  return { text: step.name ? `沿${step.name}繼續行駛` : "繼續沿路線行駛", arrow: "↑" };
+}
+
+function updateNavigationGuidance(coordinates) {
+  if (!plannedRoute || !isNavigating) return;
+
+  const route = plannedRoute.data;
+  const projectedProgress = projectOntoRoute(coordinates, route.geometry.coordinates);
+  navigationProgressMeters = Math.max(navigationProgressMeters, projectedProgress);
+  const remainingMeters = Math.max(0, route.distance - navigationProgressMeters);
+  const remainingSeconds = route.distance > 0
+    ? route.duration * remainingMeters / route.distance
+    : 0;
+  const nextManeuver = plannedRoute.maneuvers.find(
+    (item) => item.offset > navigationProgressMeters + 20
+  );
+
+  if (remainingMeters <= 25) {
+    guidanceDistance.textContent = "已抵達";
+    guidanceName.textContent = "您已到達目的地";
+    guidanceArrow.textContent = "⚑";
+  } else if (nextManeuver) {
+    const distanceToManeuver = Math.max(0, nextManeuver.offset - navigationProgressMeters);
+    const instruction = maneuverDescription(nextManeuver.step);
+    guidanceDistance.textContent = distanceToManeuver < 30
+      ? "即將"
+      : `${formatDistance(distanceToManeuver)}後`;
+    guidanceName.textContent = instruction.text;
+    guidanceArrow.textContent = instruction.arrow;
+  } else {
+    guidanceDistance.textContent = "沿路線繼續";
+    guidanceName.textContent = "前方沒有其他轉彎";
+    guidanceArrow.textContent = "↑";
+  }
+
+  guidanceRemainingDistance.textContent = formatDistance(remainingMeters);
+  guidanceRemainingTime.textContent = formatDuration(remainingSeconds);
+  map.easeTo({ center: coordinates, duration: 500, essential: true });
+}
+
+function stopNavigation() {
+  isNavigating = false;
+  navigationGuidance.hidden = true;
+  startNavigationButton.hidden = !plannedRoute;
+}
+
+startNavigationButton.addEventListener("click", () => {
+  if (!plannedRoute) return;
+  if (!currentCoordinates || locationWatchId === null) {
+    setSearchStatus("請先取得 GPS 目前位置，再開始導航。", "error");
+    return;
+  }
+
+  isNavigating = true;
+  navigationProgressMeters = 0;
+  navigationGuidance.hidden = false;
+  startNavigationButton.hidden = true;
+  updateNavigationGuidance(currentCoordinates);
+  setSearchStatus("導航已開始，請依照畫面上的轉彎指示行駛。");
+});
+
+document.querySelector("#stop-navigation").addEventListener("click", () => {
+  stopNavigation();
+  setSearchStatus("已結束導航。");
+});
 
 selectEndButton.addEventListener("click", () => {
   selectingEndpoint = "end";
@@ -317,7 +499,7 @@ planRouteButton.addEventListener("click", async () => {
     );
     url.searchParams.set("overview", "full");
     url.searchParams.set("geometries", "geojson");
-    url.searchParams.set("steps", "false");
+    url.searchParams.set("steps", "true");
 
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) throw new Error(`OSRM returned HTTP ${response.status}`);
@@ -443,6 +625,7 @@ locationButton.addEventListener("click", () => {
           label: "GPS 目前位置"
         });
       }
+      if (isNavigating) updateNavigationGuidance(coordinates);
       locationButton.classList.remove("is-locating");
       locationButton.removeAttribute("aria-busy");
       setSearchStatus("目前位置已更新");

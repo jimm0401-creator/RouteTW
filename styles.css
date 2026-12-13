@@ -399,6 +399,124 @@ body {
   cursor: not-allowed;
 }
 
+.start-navigation-button {
+  display: flex;
+  width: 100%;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 12px;
+  background: #16865d;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.start-navigation-button:hover {
+  background: #11734f;
+}
+
+.start-navigation-button svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+
+.navigation-guidance {
+  position: fixed;
+  z-index: 8;
+  top: max(92px, calc(env(safe-area-inset-top) + 78px));
+  left: 22px;
+  width: min(390px, calc(100vw - 44px));
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 84%);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 97%);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.guidance-maneuver {
+  display: flex;
+  min-height: 88px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 17px;
+  background: #202b3a;
+  color: #fff;
+}
+
+.guidance-arrow {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  flex: 0 0 52px;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--blue);
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.guidance-instruction {
+  display: grid;
+  gap: 5px;
+}
+
+.guidance-instruction strong {
+  font-size: 21px;
+  line-height: 1.15;
+}
+
+.guidance-instruction span {
+  color: #d0d7e1;
+  font-size: 14px;
+}
+
+.guidance-details {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.guidance-details > div {
+  display: grid;
+  gap: 4px;
+}
+
+.guidance-details span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.guidance-details strong {
+  font-size: 14px;
+}
+
+.guidance-details button {
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: #536071;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.guidance-details button:hover {
+  background: #f3f5f8;
+}
+
 .route-summary {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -586,6 +704,12 @@ body {
   .maplibregl-ctrl-top-right {
     top: max(78px, calc(env(safe-area-inset-top) + 68px));
     right: 10px;
+  }
+
+  .navigation-guidance {
+    top: max(76px, calc(env(safe-area-inset-top) + 68px));
+    left: 10px;
+    width: min(390px, calc(100vw - 20px));
   }
 
   .route-panel {
