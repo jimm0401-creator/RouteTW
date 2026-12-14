@@ -618,9 +618,29 @@ planRouteButton.addEventListener("click", async () => {
     url.searchParams.set("alternatives", "true");
     url.searchParams.set("exclude", "ferry");
 
-    const response = await fetch(url, { signal: controller.signal });
+    let response = await fetch(url, { signal: controller.signal });
+    let result = await response.json().catch(() => null);
+    if (
+      response.status === 400 &&
+      result?.code === "InvalidValue" &&
+      /exclude|ferry/i.test(result.message || "")
+    ) {
+      console.warn("OSRM does not support excluding ferries; filtering ferry routes locally.");
+      url.searchParams.delete("exclude");
+      response = await fetch(url, { signal: controller.signal });
+      result = await response.json().catch(() => null);
+    }
+    if (result?.code === "NoSegment") {
+      setSearchStatus("起點或目的地附近沒有可通行的陸路，請改選靠近道路的位置。", "error");
+      return;
+    }
+    if (result?.code === "NoRoute") {
+      setSearchStatus("找不到全程位於陸地道路的汽車路線；已排除渡輪。", "error");
+      return;
+    }
     if (!response.ok) throw new Error(`OSRM returned HTTP ${response.status}`);
-    const result = await response.json();
+    if (!result) throw new Error("OSRM returned an invalid response.");
+
     const routes = result.routes?.filter((route) =>
       Number.isFinite(route.duration) &&
       route.geometry?.coordinates?.length &&
@@ -628,10 +648,11 @@ planRouteButton.addEventListener("click", async () => {
         step.mode === "ferry" || /ferry/i.test(step.name || "")
       ))
     ) || [];
-    if (result.code !== "Ok" || routes.length === 0) {
+    if (routes.length === 0) {
       setSearchStatus("找不到全程位於陸地道路的汽車路線；已排除渡輪。", "error");
       return;
     }
+    if (result.code !== "Ok") throw new Error(`OSRM returned ${result.code || "an unknown error"}`);
 
     if (startPoint !== requestedStart || endPoint !== requestedEnd) return;
     const route = routes.reduce((fastest, candidate) =>
@@ -642,7 +663,14 @@ planRouteButton.addEventListener("click", async () => {
   } catch (error) {
     if (error.name === "AbortError") return;
     console.error("Route planning failed:", error);
-    setSearchStatus("路線服務暫時無法使用，請稍後再試。", "error");
+    const statusMatch = error.message.match(/HTTP (\d{3})/);
+    if (error instanceof TypeError) {
+      setSearchStatus("無法連線至路線服務，請檢查網路連線後再試。", "error");
+    } else if (statusMatch?.[1] === "429") {
+      setSearchStatus("路線服務目前忙碌，請稍後再試。", "error");
+    } else {
+      setSearchStatus("路線服務發生錯誤，請稍後再試。", "error");
+    }
   } finally {
     if (routeRequestController === controller) {
       routeRequestController = null;
