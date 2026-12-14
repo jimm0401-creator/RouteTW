@@ -43,7 +43,7 @@ const searchResultsHeading = document.querySelector("#search-results-heading");
 const searchResultsList = document.querySelector("#search-results-list");
 const locationButton = document.querySelector("#current-location");
 let activeSearchController = null;
-let lastSearchStartedAt = 0;
+let lastNominatimRequestStartedAt = 0;
 let currentLocationMarker = null;
 let locationWatchId = null;
 let currentCoordinates = null;
@@ -54,6 +54,7 @@ let endPoint = null;
 let routeMarkers = { start: null, end: null };
 let selectingEndpoint = null;
 let routeRequestController = null;
+let endpointValidationController = null;
 let plannedRoute = null;
 let isNavigating = false;
 let navigationProgressMeters = 0;
@@ -103,6 +104,38 @@ function waitForSearchSlot(milliseconds, signal) {
   });
 }
 
+let nominatimRequestQueue = Promise.resolve();
+
+function waitForNominatimSlot(signal) {
+  const requestSlot = nominatimRequestQueue.then(async () => {
+    const delay = Math.max(0, 1000 - (Date.now() - lastNominatimRequestStartedAt));
+    await waitForSearchSlot(delay, signal);
+    lastNominatimRequestStartedAt = Date.now();
+  });
+  nominatimRequestQueue = requestSlot.catch(() => {});
+  return requestSlot;
+}
+
+async function isTaiwanCoordinate(coordinates, signal) {
+  await waitForNominatimSlot(signal);
+  const url = new URL("https://nominatim.openstreetmap.org/reverse");
+  url.searchParams.set("lat", String(coordinates[1]));
+  url.searchParams.set("lon", String(coordinates[0]));
+  url.searchParams.set("format", "jsonv2");
+  url.searchParams.set("addressdetails", "1");
+  url.searchParams.set("zoom", "3");
+
+  const response = await fetch(url, {
+    headers: { Accept: "application/json", "Accept-Language": "zh-TW" },
+    signal
+  });
+  if (!response.ok) {
+    throw new Error(`Nominatim reverse lookup returned HTTP ${response.status}`);
+  }
+  const result = await response.json();
+  return result.address?.country_code?.toLowerCase() === "tw";
+}
+
 function formatDistance(meters) {
   if (meters >= 1000) return `${(meters / 1000).toFixed(1)} 公里`;
   return `${Math.round(meters)} 公尺`;
@@ -137,6 +170,8 @@ function clearRouteDisplay() {
 }
 
 function setEndpoint(type, point) {
+  endpointValidationController?.abort();
+  endpointValidationController = null;
   routeRequestController?.abort();
   routeRequestController = null;
   selectingEndpoint = null;
@@ -510,15 +545,39 @@ selectEndButton.addEventListener("click", () => {
   setSearchStatus("請在地圖上點選目的地 B。");
 });
 
-map.on("click", (event) => {
+map.on("click", async (event) => {
   if (!selectingEndpoint) return;
   const type = selectingEndpoint;
   const coordinates = [event.lngLat.lng, event.lngLat.lat];
-  setEndpoint(type, {
-    coordinates,
-    label: `${event.lngLat.lat.toFixed(5)}, ${event.lngLat.lng.toFixed(5)}`
-  });
-  setSearchStatus(type === "start" ? "起點 A 已設定。" : "目的地 B 已設定。");
+  selectingEndpoint = null;
+  selectEndButton.classList.remove("is-active");
+  map.getCanvas().classList.remove("route-map-select");
+  endpointValidationController?.abort();
+  const controller = new AbortController();
+  endpointValidationController = controller;
+  setSearchStatus("正在確認位置是否位於台澎金馬…");
+
+  try {
+    if (!await isTaiwanCoordinate(coordinates, controller.signal)) {
+      setSearchStatus("起終點必須位於台灣、澎湖、金門或馬祖境內。", "error");
+      return;
+    }
+
+    if (endpointValidationController !== controller) return;
+    setEndpoint(type, {
+      coordinates,
+      label: `${event.lngLat.lat.toFixed(5)}, ${event.lngLat.lng.toFixed(5)}`
+    });
+    setSearchStatus(type === "start" ? "起點 A 已設定。" : "目的地 B 已設定。");
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    console.error("Territory validation failed:", error);
+    setSearchStatus("目前無法驗證位置範圍，請稍後再試。", "error");
+  } finally {
+    if (endpointValidationController === controller) {
+      endpointValidationController = null;
+    }
+  }
 });
 
 planRouteButton.addEventListener("click", async () => {
@@ -539,9 +598,15 @@ planRouteButton.addEventListener("click", async () => {
   const requestedEnd = endPoint;
   planRouteButton.disabled = true;
   planRouteButton.setAttribute("aria-busy", "true");
-  setSearchStatus("正在使用 OSRM 規劃路線…");
+  setSearchStatus("正在確認起點範圍並規劃最快陸路…");
 
   try {
+    if (!await isTaiwanCoordinate(requestedStart.coordinates, controller.signal)) {
+      setSearchStatus("GPS 起點不在台灣、澎湖、金門或馬祖境內，無法規劃路線。", "error");
+      return;
+    }
+    if (startPoint !== requestedStart || endPoint !== requestedEnd) return;
+
     const [startLng, startLat] = requestedStart.coordinates;
     const [endLng, endLat] = requestedEnd.coordinates;
     const url = new URL(
@@ -551,15 +616,20 @@ planRouteButton.addEventListener("click", async () => {
     url.searchParams.set("geometries", "geojson");
     url.searchParams.set("steps", "true");
     url.searchParams.set("alternatives", "true");
+    url.searchParams.set("exclude", "ferry");
 
     const response = await fetch(url, { signal: controller.signal });
     if (!response.ok) throw new Error(`OSRM returned HTTP ${response.status}`);
     const result = await response.json();
     const routes = result.routes?.filter((route) =>
-      Number.isFinite(route.duration) && route.geometry?.coordinates?.length
+      Number.isFinite(route.duration) &&
+      route.geometry?.coordinates?.length &&
+      !route.legs?.some((leg) => leg.steps?.some((step) =>
+        step.mode === "ferry" || /ferry/i.test(step.name || "")
+      ))
     ) || [];
     if (result.code !== "Ok" || routes.length === 0) {
-      setSearchStatus("找不到這兩個地點之間的可行路線。", "error");
+      setSearchStatus("找不到全程位於陸地道路的汽車路線；已排除渡輪。", "error");
       return;
     }
 
@@ -600,9 +670,7 @@ searchForm.addEventListener("submit", async (event) => {
   setSearchStatus("正在搜尋台灣地點…");
 
   try {
-    const delay = Math.max(0, 1000 - (Date.now() - lastSearchStartedAt));
-    await waitForSearchSlot(delay, controller.signal);
-    lastSearchStartedAt = Date.now();
+    await waitForNominatimSlot(controller.signal);
 
     const url = new URL("https://nominatim.openstreetmap.org/search");
     url.searchParams.set("q", query);
@@ -620,7 +688,9 @@ searchForm.addEventListener("submit", async (event) => {
       throw new Error(`Nominatim returned HTTP ${response.status}`);
     }
 
-    const results = await response.json();
+    const results = (await response.json()).filter(
+      (result) => result.address?.country_code?.toLowerCase() === "tw"
+    );
     if (!Array.isArray(results) || results.length === 0) {
       setSearchStatus("找不到符合的台灣地點，請調整搜尋關鍵字。", "error");
       return;
@@ -639,83 +709,107 @@ searchForm.addEventListener("submit", async (event) => {
   }
 });
 
-locationButton.addEventListener("click", () => {
+function handleLocationSuccess(position) {
+  const coordinates = [position.coords.longitude, position.coords.latitude];
+  const isFirstLocation = currentLocationMarker === null;
+  const reportedHeading = position.coords.heading;
+  if (Number.isFinite(reportedHeading) && reportedHeading >= 0) {
+    currentHeadingDegrees = reportedHeading;
+  } else if (
+    previousGpsCoordinates &&
+    distanceBetweenCoordinates(previousGpsCoordinates, coordinates) >= 2
+  ) {
+    currentHeadingDegrees = bearingBetweenCoordinates(previousGpsCoordinates, coordinates);
+  } else if (isNavigating) {
+    currentHeadingDegrees = routeBearingAtProgress(navigationProgressMeters);
+  }
+  currentCoordinates = coordinates;
+  previousGpsCoordinates = coordinates;
+
+  if (currentLocationMarker === null) {
+    const markerElement = document.createElement("div");
+    markerElement.className = "current-location-marker";
+    currentLocationMarker = new maplibregl.Marker({
+      element: markerElement
+    })
+      .setLngLat(coordinates)
+      .addTo(map);
+  } else {
+    currentLocationMarker.setLngLat(coordinates);
+  }
+
+  if (isFirstLocation) {
+    setEndpoint("start", {
+      coordinates,
+      label: "GPS 目前位置"
+    });
+  }
+
+  if (isFirstLocation || recenterOnNextPosition) {
+    map.flyTo({ center: coordinates, zoom: 16, essential: true });
+    recenterOnNextPosition = false;
+  }
+
+  if (isNavigating) updateNavigationGuidance(coordinates);
+  locationButton.classList.remove("is-locating");
+  locationButton.removeAttribute("aria-busy");
+  if (!isNavigating) setSearchStatus("目前位置已更新");
+}
+
+function handleLocationError(error) {
+  locationButton.classList.remove("is-locating");
+  locationButton.removeAttribute("aria-busy");
+
+  if (error.code === error.PERMISSION_DENIED) {
+    if (locationWatchId !== null) {
+      navigator.geolocation.clearWatch(locationWatchId);
+      locationWatchId = null;
+    }
+    setSearchStatus("定位權限遭拒絕，請在瀏覽器設定中允許 RouteTW 使用位置。", "error");
+  } else if (error.code === error.POSITION_UNAVAILABLE) {
+    setSearchStatus("目前無法取得位置資訊，正在繼續嘗試。", "error");
+  } else if (error.code === error.TIMEOUT) {
+    setSearchStatus("取得位置逾時，正在繼續嘗試。", "error");
+  } else {
+    setSearchStatus("定位暫時無法使用。", "error");
+  }
+}
+
+let recenterOnNextPosition = false;
+
+function startLocationTracking() {
   if (!navigator.geolocation) {
     setSearchStatus("此瀏覽器不支援定位功能。", "error");
-    return;
+    return false;
   }
+
+  if (locationWatchId !== null) return true;
 
   locationButton.classList.add("is-locating");
   locationButton.setAttribute("aria-busy", "true");
-  setSearchStatus("正在取得目前位置…");
-
-  if (locationWatchId !== null) {
-    navigator.geolocation.clearWatch(locationWatchId);
-  }
-
+  setSearchStatus("正在持續取得 GPS 目前位置…");
   locationWatchId = navigator.geolocation.watchPosition(
-    (position) => {
-      const coordinates = [position.coords.longitude, position.coords.latitude];
-      const isFirstLocation = currentLocationMarker === null;
-      const reportedHeading = position.coords.heading;
-      if (Number.isFinite(reportedHeading) && reportedHeading >= 0) {
-        currentHeadingDegrees = reportedHeading;
-      } else if (
-        previousGpsCoordinates &&
-        distanceBetweenCoordinates(previousGpsCoordinates, coordinates) >= 2
-      ) {
-        currentHeadingDegrees = bearingBetweenCoordinates(previousGpsCoordinates, coordinates);
-      } else if (isNavigating) {
-        currentHeadingDegrees = routeBearingAtProgress(navigationProgressMeters);
-      }
-      currentCoordinates = coordinates;
-      previousGpsCoordinates = coordinates;
-
-      if (currentLocationMarker === null) {
-        const markerElement = document.createElement("div");
-        markerElement.className = "current-location-marker";
-        currentLocationMarker = new maplibregl.Marker({
-          element: markerElement
-        })
-          .setLngLat(coordinates)
-          .addTo(map);
-      } else {
-        currentLocationMarker.setLngLat(coordinates);
-      }
-
-      if (isFirstLocation) {
-        map.flyTo({ center: coordinates, zoom: 16, essential: true });
-      }
-
-      if (isFirstLocation) {
-        setEndpoint("start", {
-          coordinates,
-          label: "GPS 目前位置"
-        });
-      }
-      if (isNavigating) updateNavigationGuidance(coordinates);
-      locationButton.classList.remove("is-locating");
-      locationButton.removeAttribute("aria-busy");
-      if (!isNavigating) setSearchStatus("目前位置已更新");
-    },
-    (error) => {
-      locationButton.classList.remove("is-locating");
-      locationButton.removeAttribute("aria-busy");
-
-      if (error.code === error.PERMISSION_DENIED) {
-        setSearchStatus("定位權限遭拒絕，請允許瀏覽器取得位置。", "error");
-      } else if (error.code === error.POSITION_UNAVAILABLE) {
-        setSearchStatus("目前無法取得位置資訊。", "error");
-      } else if (error.code === error.TIMEOUT) {
-        setSearchStatus("取得位置逾時，請再試一次。", "error");
-      } else {
-        setSearchStatus("定位暫時無法使用。", "error");
-      }
-    },
+    handleLocationSuccess,
+    handleLocationError,
     {
       enableHighAccuracy: true,
       timeout: 60000,
       maximumAge: 0
     }
   );
+  return true;
+}
+
+locationButton.addEventListener("click", () => {
+  if (currentCoordinates) {
+    map.flyTo({ center: currentCoordinates, zoom: 16, essential: true });
+    setSearchStatus("已移至 GPS 目前位置");
+    return;
+  }
+
+  recenterOnNextPosition = true;
+  if (!startLocationTracking()) return;
+  setSearchStatus("正在取得 GPS 目前位置…");
 });
+
+startLocationTracking();
