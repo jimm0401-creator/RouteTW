@@ -41,7 +41,12 @@ const searchStatus = document.querySelector("#search-status");
 const searchResults = document.querySelector("#search-results");
 const searchResultsHeading = document.querySelector("#search-results-heading");
 const searchResultsList = document.querySelector("#search-results-list");
-const locationButton = document.querySelector("#current-location");
+const searchDialog = document.querySelector("#search-dialog");
+const gpsDialog = document.querySelector("#gps-dialog");
+const gpsDialogMessage = document.querySelector("#gps-dialog-message");
+const appStatus = document.querySelector("#app-status");
+const routeOptionsList = document.querySelector("#route-options-list");
+const searchLauncher = document.querySelector("#open-search");
 let activeSearchController = null;
 let lastNominatimRequestStartedAt = 0;
 let currentLocationMarker = null;
@@ -62,7 +67,7 @@ const routeSourceId = "routetw-route";
 const routeLayerId = "routetw-route-line";
 const navigationBar = document.querySelector(".navigation-bar");
 const routePanel = document.querySelector(".route-panel");
-const searchStatusElement = document.querySelector("#search-status");
+const searchStatusElement = document.querySelector("#app-status");
 const searchResultsElement = document.querySelector("#search-results");
 
 const startPointLabel = document.querySelector("#start-point-label");
@@ -70,8 +75,6 @@ const endPointLabel = document.querySelector("#end-point-label");
 const selectEndButton = document.querySelector("#select-end");
 const planRouteButton = document.querySelector("#plan-route");
 const routeSummary = document.querySelector("#route-summary");
-const routeDistance = document.querySelector("#route-distance");
-const routeDuration = document.querySelector("#route-duration");
 const startNavigationButton = document.querySelector("#start-navigation");
 const navigationGuidance = document.querySelector("#navigation-guidance");
 const guidanceArrow = document.querySelector("#guidance-arrow");
@@ -81,9 +84,12 @@ const guidanceRemainingDistance = document.querySelector("#guidance-remaining-di
 const guidanceRemainingTime = document.querySelector("#guidance-remaining-time");
 
 function setSearchStatus(message, state = "info") {
-  searchStatus.textContent = message;
-  searchStatus.dataset.state = state;
-  searchStatus.hidden = !message;
+  const status = searchDialog.open ? searchStatus : appStatus;
+  const otherStatus = status === searchStatus ? appStatus : searchStatus;
+  status.textContent = message;
+  status.dataset.state = state;
+  status.hidden = !message;
+  otherStatus.hidden = true;
 }
 
 function waitForSearchSlot(milliseconds, signal) {
@@ -161,9 +167,11 @@ function clearRouteDisplay() {
   isNavigating = false;
   navigationProgressMeters = 0;
   routeSummary.hidden = true;
+  routeOptionsList.replaceChildren();
   startNavigationButton.hidden = true;
   navigationGuidance.hidden = true;
   navigationBar.hidden = false;
+  searchLauncher.hidden = false;
   routePanel.hidden = false;
   searchStatusElement.hidden = true;
   searchResultsElement.hidden = true;
@@ -266,6 +274,7 @@ function displaySearchResults(results, query) {
       }
 
       const label = result.name || result.display_name || query;
+      searchDialog.close();
       setEndpoint("end", { coordinates, label });
       map.flyTo({ center: coordinates, zoom: 15, essential: true });
       setSearchStatus(`已設定目的地：${label}`);
@@ -276,6 +285,23 @@ function displaySearchResults(results, query) {
   searchResults.hidden = false;
   setSearchStatus("");
 }
+
+searchLauncher.addEventListener("click", () => {
+  searchDialog.showModal();
+  searchInput.focus();
+});
+
+document.querySelector("#close-search").addEventListener("click", () => {
+  searchDialog.close();
+});
+
+searchDialog.addEventListener("close", () => {
+  activeSearchController?.abort();
+  activeSearchController = null;
+  searchInput.removeAttribute("aria-busy");
+  searchStatus.hidden = true;
+  searchResults.hidden = true;
+});
 
 searchForm.addEventListener("click", (event) => {
   if (event.target !== searchInput) searchInput.focus();
@@ -289,7 +315,7 @@ searchInput.addEventListener("input", () => {
   setSearchStatus("");
 });
 
-function renderRoute(data) {
+function renderRoute(data, routeIndex = 0) {
   const routeFeature = {
     type: "Feature",
     properties: {},
@@ -321,8 +347,11 @@ function renderRoute(data) {
   }
 
   routeSummary.hidden = false;
-  routeDistance.textContent = formatDistance(data.distance);
-  routeDuration.textContent = formatDuration(data.duration);
+  routeOptionsList.querySelectorAll(".route-option").forEach((option, index) => {
+    const isSelected = index === routeIndex;
+    option.classList.toggle("is-selected", isSelected);
+    option.setAttribute("aria-pressed", String(isSelected));
+  });
   const maneuvers = [];
   let stepOffset = 0;
   for (const leg of data.legs || []) {
@@ -347,6 +376,32 @@ function renderRoute(data) {
     new maplibregl.LngLatBounds(coordinates[0], coordinates[0])
   );
   map.fitBounds(bounds, { padding: { top: 110, right: 70, bottom: 300, left: 70 }, maxZoom: 15 });
+}
+
+function displayRouteOptions(routes) {
+  routeOptionsList.replaceChildren();
+
+  routes.forEach((route, index) => {
+    const option = document.createElement("button");
+    option.className = "route-option";
+    option.type = "button";
+    option.setAttribute("aria-pressed", String(index === 0));
+    option.classList.toggle("is-selected", index === 0);
+
+    const label = document.createElement("span");
+    label.className = "route-option-label";
+    label.textContent = index === 0 ? "最快路線" : `路線 ${index + 1}`;
+
+    const details = document.createElement("span");
+    details.className = "route-option-details";
+    details.textContent = `${formatDuration(route.duration)}・${formatDistance(route.distance)}`;
+
+    option.append(label, details);
+    option.addEventListener("click", () => renderRoute(route, index));
+    routeOptionsList.append(option);
+  });
+
+  renderRoute(routes[0], 0);
 }
 
 function distanceBetweenCoordinates(first, second) {
@@ -510,6 +565,7 @@ function stopNavigation() {
   startNavigationButton.hidden = !plannedRoute;
   navigationBar.hidden = false;
   routePanel.hidden = false;
+  searchLauncher.hidden = false;
   searchStatusElement.hidden = true;
   searchResultsElement.hidden = true;
 }
@@ -527,6 +583,7 @@ startNavigationButton.addEventListener("click", () => {
   startNavigationButton.hidden = true;
   setSearchStatus("導航已開始，請依照畫面上的轉彎指示行駛。");
   navigationBar.hidden = true;
+  searchLauncher.hidden = true;
   routePanel.hidden = true;
   searchStatusElement.hidden = true;
   searchResultsElement.hidden = true;
@@ -615,7 +672,7 @@ planRouteButton.addEventListener("click", async () => {
     url.searchParams.set("overview", "full");
     url.searchParams.set("geometries", "geojson");
     url.searchParams.set("steps", "true");
-    url.searchParams.set("alternatives", "true");
+    url.searchParams.set("alternatives", "3");
     url.searchParams.set("exclude", "ferry");
 
     let response = await fetch(url, { signal: controller.signal });
@@ -643,11 +700,23 @@ planRouteButton.addEventListener("click", async () => {
 
     const routes = result.routes?.filter((route) =>
       Number.isFinite(route.duration) &&
+      Number.isFinite(route.distance) &&
       route.geometry?.coordinates?.length &&
       !route.legs?.some((leg) => leg.steps?.some((step) =>
         step.mode === "ferry" || /ferry/i.test(step.name || "")
       ))
-    ) || [];
+    ).sort((left, right) => left.duration - right.duration)
+      .filter((route, index, candidates) => {
+        const signature = route.geometry.coordinates
+          .map(([longitude, latitude]) => `${longitude.toFixed(5)},${latitude.toFixed(5)}`)
+          .join(";");
+        return candidates.findIndex((candidate) =>
+          candidate.geometry.coordinates
+            .map(([longitude, latitude]) => `${longitude.toFixed(5)},${latitude.toFixed(5)}`)
+            .join(";") === signature
+        ) === index;
+      })
+      .slice(0, 3) || [];
     if (routes.length === 0) {
       setSearchStatus("找不到全程位於陸地道路的汽車路線；已排除渡輪。", "error");
       return;
@@ -655,11 +724,8 @@ planRouteButton.addEventListener("click", async () => {
     if (result.code !== "Ok") throw new Error(`OSRM returned ${result.code || "an unknown error"}`);
 
     if (startPoint !== requestedStart || endPoint !== requestedEnd) return;
-    const route = routes.reduce((fastest, candidate) =>
-      candidate.duration < fastest.duration ? candidate : fastest
-    );
-    renderRoute(route);
-    setSearchStatus("已選擇預估時間最短的路線。");
+    displayRouteOptions(routes);
+    setSearchStatus(`已提供 ${routes.length} 條路線，請選擇後開始導航。`);
   } catch (error) {
     if (error.name === "AbortError") return;
     console.error("Route planning failed:", error);
@@ -740,6 +806,9 @@ searchForm.addEventListener("submit", async (event) => {
 function handleLocationSuccess(position) {
   const coordinates = [position.coords.longitude, position.coords.latitude];
   const isFirstLocation = currentLocationMarker === null;
+  gpsPromptDismissed = false;
+  clearTimeout(gpsPromptTimer);
+  if (gpsDialog.open) gpsDialog.close();
   const reportedHeading = position.coords.heading;
   if (Number.isFinite(reportedHeading) && reportedHeading >= 0) {
     currentHeadingDegrees = reportedHeading;
@@ -773,49 +842,53 @@ function handleLocationSuccess(position) {
     });
   }
 
-  if (isFirstLocation || recenterOnNextPosition) {
+  if (isFirstLocation) {
     map.flyTo({ center: coordinates, zoom: 16, essential: true });
-    recenterOnNextPosition = false;
   }
 
   if (isNavigating) updateNavigationGuidance(coordinates);
-  locationButton.classList.remove("is-locating");
-  locationButton.removeAttribute("aria-busy");
-  if (!isNavigating) setSearchStatus("目前位置已更新");
+  if (!isNavigating && isFirstLocation) setSearchStatus("GPS 定位已啟用");
+}
+
+function showGpsDialog(message = "RouteTW 需要 GPS 定位目前位置，才能自動規劃路線與導航。") {
+  if (gpsPromptDismissed) return;
+  gpsDialogMessage.textContent = message;
+  if (!gpsDialog.open) gpsDialog.showModal();
 }
 
 function handleLocationError(error) {
-  locationButton.classList.remove("is-locating");
-  locationButton.removeAttribute("aria-busy");
-
   if (error.code === error.PERMISSION_DENIED) {
     if (locationWatchId !== null) {
       navigator.geolocation.clearWatch(locationWatchId);
       locationWatchId = null;
     }
     setSearchStatus("定位權限遭拒絕，請在瀏覽器設定中允許 RouteTW 使用位置。", "error");
+    showGpsDialog("請在瀏覽器中允許 RouteTW 使用 GPS，才能自動規劃路線與導航。");
   } else if (error.code === error.POSITION_UNAVAILABLE) {
     setSearchStatus("目前無法取得位置資訊，正在繼續嘗試。", "error");
+    showGpsDialog();
   } else if (error.code === error.TIMEOUT) {
     setSearchStatus("取得位置逾時，正在繼續嘗試。", "error");
+    showGpsDialog();
   } else {
     setSearchStatus("定位暫時無法使用。", "error");
+    showGpsDialog();
   }
 }
 
-let recenterOnNextPosition = false;
+let gpsPromptTimer = null;
+let gpsPromptDismissed = false;
 
 function startLocationTracking() {
   if (!navigator.geolocation) {
     setSearchStatus("此瀏覽器不支援定位功能。", "error");
+    showGpsDialog("此瀏覽器不支援 GPS 定位，請使用支援定位功能的瀏覽器。");
     return false;
   }
 
   if (locationWatchId !== null) return true;
 
-  locationButton.classList.add("is-locating");
-  locationButton.setAttribute("aria-busy", "true");
-  setSearchStatus("正在持續取得 GPS 目前位置…");
+  setSearchStatus("正在取得 GPS 目前位置…");
   locationWatchId = navigator.geolocation.watchPosition(
     handleLocationSuccess,
     handleLocationError,
@@ -825,19 +898,26 @@ function startLocationTracking() {
       maximumAge: 0
     }
   );
+  clearTimeout(gpsPromptTimer);
+  gpsPromptTimer = setTimeout(() => {
+    if (!currentCoordinates) showGpsDialog();
+  }, 15000);
   return true;
 }
 
-locationButton.addEventListener("click", () => {
-  if (currentCoordinates) {
-    map.flyTo({ center: currentCoordinates, zoom: 16, essential: true });
-    setSearchStatus("已移至 GPS 目前位置");
-    return;
-  }
+document.querySelector("#gps-dismiss").addEventListener("click", () => {
+  gpsPromptDismissed = true;
+  gpsDialog.close();
+});
 
-  recenterOnNextPosition = true;
-  if (!startLocationTracking()) return;
-  setSearchStatus("正在取得 GPS 目前位置…");
+document.querySelector("#gps-retry").addEventListener("click", () => {
+  gpsPromptDismissed = false;
+  gpsDialog.close();
+  if (locationWatchId !== null) {
+    navigator.geolocation.clearWatch(locationWatchId);
+    locationWatchId = null;
+  }
+  startLocationTracking();
 });
 
 startLocationTracking();

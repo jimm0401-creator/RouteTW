@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#f5f7fa" />
-    <title>RouteTW 島行導航 v0.0.10</title>
+    <title>RouteTW 島行導航 v0.0.12</title>
     <link
       href="https://unpkg.com/maplibre-gl@5.7.0/dist/maplibre-gl.css"
       rel="stylesheet"
@@ -21,7 +21,23 @@
           <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.7 2.94-.08-.02a1.7 1.7 0 0 0-1.77.34l-.06.06h-3.4l-.03-.08a1.7 1.7 0 0 0-1.43-1.1 1.7 1.7 0 0 0-1.53.78l-.05.07-3.4-1.97.03-.08a1.7 1.7 0 0 0-.35-1.77l-.06-.06v-3.4l.08-.03a1.7 1.7 0 0 0 1.1-1.43 1.7 1.7 0 0 0-.78-1.53l-.07-.05 1.97-3.4.08.03a1.7 1.7 0 0 0 1.77-.35l.06-.06h3.4l.03.08a1.7 1.7 0 0 0 1.43 1.1 1.7 1.7 0 0 0 1.53-.78l.05-.07 3.4 1.97-.03.08a1.7 1.7 0 0 0 .35 1.77l.06.06v3.4l-.08.03A1.7 1.7 0 0 0 19.4 15Z" />
         </svg>
       </button>
+    </header>
 
+    <div class="search-status" id="app-status" role="status" aria-live="polite" hidden></div>
+
+    <button class="search-launcher" id="open-search" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="10.8" cy="10.8" r="6.8" />
+        <path d="m16 16 4.2 4.2" />
+      </svg>
+      <span>搜尋地點或地址</span>
+    </button>
+
+    <dialog class="search-dialog" id="search-dialog" aria-labelledby="search-dialog-title">
+      <div class="dialog-heading">
+        <h2 id="search-dialog-title">搜尋地點</h2>
+        <button class="dialog-close" id="close-search" type="button" aria-label="關閉搜尋">×</button>
+      </div>
       <form class="search-bar" id="destination-search" role="search">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="10.8" cy="10.8" r="6.8" />
@@ -31,31 +47,32 @@
           id="destination-query"
           type="search"
           aria-label="搜尋台灣地點或地址"
-          placeholder="搜尋地點或地址"
+          placeholder="輸入地點或地址"
           autocomplete="off"
         />
+        <button class="search-submit" type="submit">搜尋</button>
       </form>
+      <div class="search-status dialog-status" id="search-status" role="status" aria-live="polite" hidden></div>
+      <section
+        class="search-results"
+        id="search-results"
+        aria-label="搜尋結果"
+        aria-live="polite"
+        hidden
+      >
+        <p class="search-results-heading" id="search-results-heading"></p>
+        <div class="search-results-list" id="search-results-list"></div>
+      </section>
+    </dialog>
 
-      <button class="map-button location-button" id="current-location" type="button" aria-label="目前位置">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="3.2" />
-          <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
-          <circle cx="12" cy="12" r="8" />
-        </svg>
-      </button>
-    </header>
-
-    <div class="search-status" id="search-status" role="status" aria-live="polite" hidden></div>
-    <section
-      class="search-results"
-      id="search-results"
-      aria-label="搜尋結果"
-      aria-live="polite"
-      hidden
-    >
-      <p class="search-results-heading" id="search-results-heading"></p>
-      <div class="search-results-list" id="search-results-list"></div>
-    </section>
+    <dialog class="gps-dialog" id="gps-dialog" aria-labelledby="gps-dialog-title">
+      <h2 id="gps-dialog-title">請許可使用GPS</h2>
+      <p id="gps-dialog-message">RouteTW 需要 GPS 定位目前位置，才能自動規劃路線與導航。</p>
+      <div class="gps-dialog-actions">
+        <button id="gps-dismiss" type="button">稍後</button>
+        <button id="gps-retry" type="button">重新取得定位</button>
+      </div>
+    </dialog>
 
     <section class="route-panel" aria-label="路線規劃">
       <div class="route-panel-heading">
@@ -63,14 +80,14 @@
           <p class="route-eyebrow">ROUTE PLANNER</p>
           <h1>路線規劃</h1>
         </div>
-        <span class="route-mode">汽車・最短時間</span>
+        <span class="route-mode">汽車・最多 3 條路線</span>
       </div>
 
       <div class="route-point">
         <span class="point-badge point-a" aria-hidden="true">A</span>
         <div class="point-copy">
           <strong>起點・GPS 目前位置</strong>
-          <span id="start-point-label">請先按右上方定位按鈕</span>
+          <span id="start-point-label">正在取得 GPS 位置…</span>
         </div>
       </div>
 
@@ -86,21 +103,15 @@
       </div>
 
       <button class="route-submit" id="plan-route" type="button" disabled>
-        規劃最快路線
+        規劃路線
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 12h14M13 6l6 6-6 6" />
         </svg>
       </button>
 
       <div class="route-summary" id="route-summary" aria-live="polite" hidden>
-        <div>
-          <span>距離</span>
-          <strong id="route-distance">—</strong>
-        </div>
-        <div>
-          <span>預估時間</span>
-          <strong id="route-duration">—</strong>
-        </div>
+        <p class="route-options-heading">可行路線</p>
+        <div class="route-options-list" id="route-options-list"></div>
       </div>
 
       <button class="start-navigation-button" id="start-navigation" type="button" hidden>

@@ -38,19 +38,16 @@ body {
   position: fixed;
   z-index: 20;
   top: max(16px, env(safe-area-inset-top));
-  left: 50%;
+  left: max(16px, env(safe-area-inset-left));
   display: flex;
-  width: min(660px, calc(100vw - 32px));
-  height: 60px;
+  width: 52px;
+  height: 52px;
   align-items: center;
-  gap: 10px;
-  padding: 6px;
-  transform: translateX(-50%);
+  padding: 3px;
   border: 1px solid rgb(255 255 255 / 82%);
-  border-radius: 18px;
+  border-radius: 16px;
   background: rgb(255 255 255 / 95%);
   box-shadow: var(--shadow);
-  pointer-events: auto;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 }
@@ -97,8 +94,7 @@ body {
 }
 
 .settings-button {
-  border-right: 1px solid var(--line);
-  border-radius: 12px 0 0 12px;
+  border-radius: 12px;
 }
 
 .search-bar {
@@ -116,6 +112,144 @@ body {
   color: var(--muted);
   cursor: text;
   pointer-events: auto;
+}
+
+.search-launcher {
+  position: fixed;
+  z-index: 20;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  left: 50%;
+  display: flex;
+  width: min(360px, calc(100vw - 32px));
+  height: 54px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 17px;
+  transform: translateX(-50%);
+  border: 1px solid rgb(255 255 255 / 86%);
+  border-radius: 16px;
+  background: rgb(255 255 255 / 97%);
+  box-shadow: var(--shadow);
+  color: #788493;
+  cursor: pointer;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.search-launcher:hover {
+  color: var(--blue);
+}
+
+.search-launcher svg {
+  width: 21px;
+  height: 21px;
+  flex: 0 0 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.search-dialog,
+.gps-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(82dvh, 640px);
+  overflow: hidden;
+  padding: 18px;
+  border: 1px solid rgb(255 255 255 / 84%);
+  border-radius: 20px;
+  background: rgb(255 255 255 / 98%);
+  box-shadow: 0 18px 60px rgb(23 35 52 / 28%);
+  color: var(--ink);
+}
+
+.search-dialog::backdrop,
+.gps-dialog::backdrop {
+  background: rgb(20 30 43 / 42%);
+  backdrop-filter: blur(3px);
+}
+
+.dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.dialog-heading h2,
+.gps-dialog h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.dialog-close {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 0;
+  border-radius: 10px;
+  background: #f0f3f7;
+  color: #536071;
+  cursor: pointer;
+  font: inherit;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.search-dialog .search-bar {
+  height: 54px;
+  padding: 0 8px 0 13px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: #f8fafc;
+}
+
+.search-submit,
+#gps-retry {
+  padding: 9px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--blue);
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.gps-dialog {
+  width: min(380px, calc(100vw - 32px));
+  padding: 22px;
+}
+
+.gps-dialog p {
+  margin: 12px 0 20px;
+  color: #5e6a79;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.gps-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+#gps-dismiss {
+  padding: 9px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: #536071;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .search-status {
@@ -144,20 +278,12 @@ body {
 }
 
 .search-results {
-  position: fixed;
-  z-index: 15;
-  top: calc(max(16px, env(safe-area-inset-top)) + 70px);
-  left: 50%;
-  width: min(560px, calc(100vw - 32px));
   max-height: min(52vh, 480px);
   overflow: hidden;
-  transform: translateX(-50%);
   border: 1px solid rgb(255 255 255 / 84%);
   border-radius: 16px;
   background: rgb(255 255 255 / 97%);
   box-shadow: var(--shadow);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
 }
 
 .search-results-heading {
@@ -172,6 +298,30 @@ body {
   max-height: calc(min(52vh, 480px) - 38px);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.search-dialog .search-results {
+  max-height: min(54dvh, 440px);
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: none;
+}
+
+.search-dialog .search-results-list {
+  max-height: min(48dvh, 400px);
+}
+
+.search-dialog .search-status {
+  position: static;
+  width: auto;
+  margin-top: 12px;
+  padding: 8px 2px;
+  transform: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  white-space: normal;
 }
 
 .search-result {
@@ -242,7 +392,7 @@ body {
 .route-panel {
   position: fixed;
   z-index: 4;
-  bottom: max(22px, env(safe-area-inset-bottom));
+  bottom: max(88px, calc(env(safe-area-inset-bottom) + 72px));
   left: 22px;
   width: min(366px, calc(100vw - 44px));
   padding: 18px;
@@ -532,27 +682,56 @@ body {
 }
 
 .route-summary {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  display: block;
   margin-top: 14px;
   padding-top: 13px;
   border-top: 1px solid var(--line);
 }
 
-.route-summary > div {
-  display: grid;
-  gap: 4px;
-}
-
-.route-summary span {
+.route-options-heading {
+  margin: 0 0 8px;
   color: var(--muted);
   font-size: 11px;
+  font-weight: 700;
 }
 
-.route-summary strong {
+.route-options-list {
+  display: grid;
+  gap: 7px;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.route-option {
+  display: flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
   color: var(--ink);
-  font-size: 17px;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+.route-option.is-selected {
+  border-color: #9dc3f7;
+  background: #f0f6ff;
+}
+
+.route-option-label {
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.route-option-details {
+  color: #667385;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .route-map-select {
@@ -586,23 +765,6 @@ body {
 
 .search-bar input::-webkit-search-cancel-button {
   cursor: pointer;
-}
-
-.location-button {
-  border-radius: 13px;
-  background: #edf4ff;
-  color: var(--blue);
-}
-
-.location-button:hover {
-  background: #e2edff;
-  color: #1762c6;
-}
-
-.location-button.is-locating {
-  color: #1762c6;
-  background: #dcecff;
-  animation: location-pulse 1.2s ease-in-out infinite;
 }
 
 .current-location-marker {
@@ -645,12 +807,6 @@ body {
   background: var(--blue);
 }
 
-@keyframes location-pulse {
-  50% {
-    background: #cbdfff;
-  }
-}
-
 @keyframes location-ring {
   70%,
   100% {
@@ -662,6 +818,10 @@ body {
 .maplibregl-ctrl-top-right {
   top: max(88px, calc(env(safe-area-inset-top) + 72px));
   right: 16px;
+}
+
+body:has(.navigation-guidance:not([hidden])) .maplibregl-ctrl-top-right {
+  top: max(210px, calc(env(safe-area-inset-top) + 194px));
 }
 
 .maplibregl-ctrl-group {
@@ -679,36 +839,26 @@ body {
 @media (max-width: 520px) {
   .navigation-bar {
     top: max(10px, env(safe-area-inset-top));
-    width: calc(100vw - 20px);
-    height: 56px;
-    gap: 6px;
-    padding: 5px;
-    border-radius: 16px;
+    left: max(10px, env(safe-area-inset-left));
+    width: 48px;
+    height: 48px;
   }
 
   .map-button {
-    width: 42px;
-    height: 42px;
-    flex-basis: 42px;
-  }
-
-  .search-bar {
-    gap: 9px;
-    padding: 0 4px 0 8px;
+    width: 40px;
+    height: 40px;
+    flex-basis: 40px;
   }
 
   .search-status {
     top: calc(max(10px, env(safe-area-inset-top)) + 64px);
+    left: 50%;
+    bottom: auto;
+    width: calc(100vw - 20px);
   }
 
   .search-results {
-    top: calc(max(10px, env(safe-area-inset-top)) + 64px);
-    width: calc(100vw - 20px);
-    max-height: 44vh;
-  }
-
-  .search-results-list {
-    max-height: calc(44vh - 38px);
+    width: auto;
   }
 
   .search-bar input {
@@ -723,14 +873,26 @@ body {
   .navigation-guidance {
     top: max(10px, calc(env(safe-area-inset-top) + 10px));
     right: 10px;
-    left: 10px;
-    width: auto;
+    left: auto;
+    width: min(468px, calc(100vw - 20px));
   }
 
   .route-panel {
-    bottom: max(12px, env(safe-area-inset-bottom));
+    bottom: max(82px, calc(env(safe-area-inset-bottom) + 70px));
     left: 10px;
     width: min(366px, calc(100vw - 20px));
+    padding: 15px;
+    border-radius: 17px;
+  }
+
+  .search-launcher {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    width: calc(100vw - 20px);
+    height: 50px;
+  }
+
+  .search-dialog,
+  .gps-dialog {
     padding: 15px;
     border-radius: 17px;
   }
