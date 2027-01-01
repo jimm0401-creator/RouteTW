@@ -22,7 +22,8 @@ const map = new maplibregl.Map({
   center: [120.982024, 23.973875],
   zoom: 7,
   minZoom: 6,
-  maxZoom: 18,
+  maxZoom: 20,
+  maxBounds: [[106, 18], [126, 28]],
   dragRotate: false,
   pitchWithRotate: false
 });
@@ -34,6 +35,7 @@ map.addControl(
   }),
   "top-right"
 );
+map.on("load", loadSpeedCameraData);
 
 const searchForm = document.querySelector("#destination-search");
 const searchInput = document.querySelector("#destination-query");
@@ -42,18 +44,28 @@ const searchResults = document.querySelector("#search-results");
 const searchResultsHeading = document.querySelector("#search-results-heading");
 const searchResultsList = document.querySelector("#search-results-list");
 const searchDialog = document.querySelector("#search-dialog");
+const settingsDialog = document.querySelector("#settings-dialog");
+const historyDialog = document.querySelector("#history-dialog");
 const gpsDialog = document.querySelector("#gps-dialog");
 const gpsDialogMessage = document.querySelector("#gps-dialog-message");
 const appStatus = document.querySelector("#app-status");
 const routeOptionsList = document.querySelector("#route-options-list");
 const searchLauncher = document.querySelector("#open-search");
+const historyList = document.querySelector("#history-list");
+const cameraAlert = document.querySelector("#camera-alert");
 let activeSearchController = null;
 let lastNominatimRequestStartedAt = 0;
 let currentLocationMarker = null;
 let locationWatchId = null;
 let currentCoordinates = null;
+let currentSpeedKph = null;
+let gpsPositionValid = false;
+let lastGpsPositionAt = 0;
+let gpsStaleTimer = null;
+let currentAccuracyMeters = null;
 let previousGpsCoordinates = null;
 let currentHeadingDegrees = null;
+let currentGpsHeadingDegrees = null;
 let startPoint = null;
 let endPoint = null;
 let routeMarkers = { start: null, end: null };
@@ -63,6 +75,17 @@ let endpointValidationController = null;
 let plannedRoute = null;
 let isNavigating = false;
 let navigationProgressMeters = 0;
+let routeOptions = [];
+let routeReplanController = null;
+let routeDeviationFixCount = 0;
+let routeReplanPending = false;
+let lastGuidanceDistances = new Map();
+let lastCameraDistanceById = new Map();
+let activeCameraAlert = null;
+let cameraAlertClosestDistance = Infinity;
+let recentDestinations = [];
+let speechRemindersEnabled = true;
+let speedCameraFeatures = [];
 const routeSourceId = "routetw-route";
 const routeLayerId = "routetw-route-line";
 const navigationBar = document.querySelector(".navigation-bar");
@@ -75,13 +98,25 @@ const endPointLabel = document.querySelector("#end-point-label");
 const selectEndButton = document.querySelector("#select-end");
 const planRouteButton = document.querySelector("#plan-route");
 const routeSummary = document.querySelector("#route-summary");
-const startNavigationButton = document.querySelector("#start-navigation");
 const navigationGuidance = document.querySelector("#navigation-guidance");
 const guidanceArrow = document.querySelector("#guidance-arrow");
 const guidanceDistance = document.querySelector("#guidance-distance");
 const guidanceName = document.querySelector("#guidance-name");
 const guidanceRemainingDistance = document.querySelector("#guidance-remaining-distance");
 const guidanceRemainingTime = document.querySelector("#guidance-remaining-time");
+const cameraAlertTitle = document.querySelector("#camera-alert-title");
+const cameraAlertDistance = document.querySelector("#camera-alert-distance");
+const cameraAlertSpeedLimit = document.querySelector("#camera-alert-speed-limit");
+const cameraAlertCurrentSpeed = document.querySelector("#camera-alert-current-speed");
+const cameraAlertCertainty = document.querySelector("#camera-alert-certainty");
+const cameraDataStatus = document.querySelector("#camera-data-status");
+const speedCameraSourceId = "routetw-speed-cameras";
+const speedCameraClusterLayerId = "routetw-speed-camera-clusters";
+const speedCameraClusterCountLayerId = "routetw-speed-camera-cluster-count";
+const speedCameraPointLayerId = "routetw-speed-camera-points";
+const speedCameraLabelLayerId = "routetw-speed-camera-labels";
+const intervalCameraPointLayerId = "routetw-interval-camera-points";
+const intervalCameraLabelLayerId = "routetw-interval-camera-labels";
 
 function setSearchStatus(message, state = "info") {
   const status = searchDialog.open ? searchStatus : appStatus;
@@ -155,6 +190,211 @@ function formatDuration(seconds) {
   return minutes === 0 ? `${hours} 小時` : `${hours} 小時 ${minutes} 分`;
 }
 
+async function loadSpeedCameraData() {
+  try {
+    const response = await fetch("./data/speed-cameras.geojson");
+    if (!response.ok) {
+      throw new Error(`Speed camera data returned HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (
+      data.type !== "FeatureCollection" ||
+      !Array.isArray(data.features) ||
+      data.features.length === 0 ||
+      data.metadata?.source !== "內政部警政署「測速執法設置點」" ||
+      data.metadata?.sourceDatasetId !== 7320 ||
+      data.metadata?.featureCount !== data.features.length ||
+      data.metadata?.license !== "政府資料開放授權條款第1版"
+    ) {
+      throw new Error("Speed camera dataset has an unexpected format or source.");
+    }
+    for (const feature of data.features) {
+      const coordinates = feature.geometry?.coordinates;
+      if (
+        feature.geometry?.type !== "Point" ||
+        !Array.isArray(coordinates) ||
+        coordinates.length < 2 ||
+        !coordinates.slice(0, 2).every(Number.isFinite) ||
+        coordinates[0] < 117 ||
+        coordinates[0] > 123 ||
+        coordinates[1] < 20 ||
+        coordinates[1] > 27
+      ) {
+        throw new Error("Speed camera dataset contains an invalid Taiwan coordinate.");
+      }
+    }
+
+    map.addSource(speedCameraSourceId, {
+      type: "geojson",
+      data,
+      cluster: true,
+      clusterMaxZoom: 12,
+      clusterRadius: 48
+    });
+    speedCameraFeatures = data.features;
+    map.addLayer({
+      id: speedCameraClusterLayerId,
+      type: "circle",
+      source: speedCameraSourceId,
+      filter: ["has", "point_count"],
+      paint: {
+        "circle-color": "#e75a43",
+        "circle-radius": ["step", ["get", "point_count"], 17, 25, 21, 100, 25],
+        "circle-stroke-color": "#fff",
+        "circle-stroke-width": 2
+      }
+    });
+    map.addLayer({
+      id: speedCameraClusterCountLayerId,
+      type: "symbol",
+      source: speedCameraSourceId,
+      filter: ["has", "point_count"],
+      layout: {
+        "text-field": ["get", "point_count_abbreviated"],
+        "text-font": ["Open Sans Regular"],
+        "text-size": 12
+      },
+      paint: { "text-color": "#fff" }
+    });
+    map.addLayer({
+      id: speedCameraPointLayerId,
+      type: "circle",
+      source: speedCameraSourceId,
+      filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "cameraType"], "fixed"]],
+      paint: {
+        "circle-color": "#e75a43",
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 4, 13, 8, 18, 10],
+        "circle-stroke-color": "#fff",
+        "circle-stroke-width": 2
+      }
+    });
+    map.addLayer({
+      id: intervalCameraPointLayerId,
+      type: "circle",
+      source: speedCameraSourceId,
+      filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "cameraType"], "interval"]],
+      paint: {
+        "circle-color": "#7957c8",
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 6, 5, 13, 9, 18, 11],
+        "circle-stroke-color": "#fff",
+        "circle-stroke-width": 2
+      }
+    });
+    map.addLayer({
+      id: intervalCameraLabelLayerId,
+      type: "symbol",
+      source: speedCameraSourceId,
+      filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "cameraType"], "interval"]],
+      minzoom: 11,
+      layout: {
+        "text-field": "區",
+        "text-font": ["Open Sans Regular"],
+        "text-size": 10
+      },
+      paint: {
+        "text-color": "#fff",
+        "text-halo-color": "#7957c8",
+        "text-halo-width": 3
+      }
+    });
+    map.addLayer({
+      id: speedCameraLabelLayerId,
+      type: "symbol",
+      source: speedCameraSourceId,
+      filter: ["all", ["!", ["has", "point_count"]], ["==", ["get", "cameraType"], "fixed"]],
+      minzoom: 11,
+      layout: {
+        "text-field": "測",
+        "text-font": ["Open Sans Regular"],
+        "text-size": 10
+      },
+      paint: {
+        "text-color": "#fff",
+        "text-halo-color": "#e75a43",
+        "text-halo-width": 3
+      }
+    });
+    cameraDataStatus.textContent =
+      `固定 ${data.metadata.fixedCount.toLocaleString("zh-TW")} 處・區間資料點 ${data.metadata.intervalCount.toLocaleString("zh-TW")} 筆`;
+
+    map.on("click", speedCameraClusterLayerId, (event) => {
+      const features = map.queryRenderedFeatures(event.point, {
+        layers: [speedCameraClusterLayerId]
+      });
+      const clusterId = features[0]?.properties?.cluster_id;
+      if (clusterId === undefined) return;
+      map.getSource(speedCameraSourceId).getClusterExpansionZoom(clusterId, (error, zoom) => {
+        if (error) {
+          console.error("Could not expand speed camera cluster:", error);
+          return;
+        }
+        map.easeTo({ center: features[0].geometry.coordinates, zoom });
+      });
+    });
+    map.on("click", [speedCameraPointLayerId, intervalCameraPointLayerId], (event) => {
+      const feature = event.features?.[0];
+      if (!feature) return;
+
+      const properties = feature.properties || {};
+      const content = document.createElement("div");
+      content.className = "speed-camera-popup";
+      const heading = document.createElement("strong");
+      const isInterval = properties.cameraType === "interval";
+      heading.textContent = isInterval ? "區間測速資料點" : "固定式測速照相";
+      content.append(heading);
+
+      for (const [label, value] of [
+        ["地點", [properties.city, properties.region, properties.address].filter(Boolean).join(" ") || "資料未提供"],
+        ["拍攝方向", properties.direction || "資料未提供"],
+        ["速限", Number.isFinite(properties.speedLimitKph)
+          ? `${properties.speedLimitKph} 公里/小時`
+          : "資料未提供"]
+      ]) {
+        const detail = document.createElement("p");
+        const name = document.createElement("span");
+        name.textContent = `${label}：`;
+        const text = document.createElement("span");
+        text.textContent = value;
+        detail.append(name, text);
+        content.append(detail);
+      }
+      if (isInterval) {
+        const notice = document.createElement("p");
+        notice.className = "camera-data-warning";
+        notice.textContent = "官方資料提供此點位，但未提供完整區間端點；地圖不推測區間範圍。";
+        content.append(notice);
+      }
+
+      new maplibregl.Popup({ closeButton: true, maxWidth: "300px" })
+        .setLngLat(feature.geometry.coordinates)
+        .setDOMContent(content)
+        .addTo(map);
+    });
+    map.on("mouseenter", speedCameraClusterLayerId, () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", speedCameraClusterLayerId, () => {
+      map.getCanvas().style.cursor = "";
+    });
+    map.on("mouseenter", speedCameraPointLayerId, () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", speedCameraPointLayerId, () => {
+      map.getCanvas().style.cursor = "";
+    });
+    map.on("mouseenter", intervalCameraPointLayerId, () => {
+      map.getCanvas().style.cursor = "pointer";
+    });
+    map.on("mouseleave", intervalCameraPointLayerId, () => {
+      map.getCanvas().style.cursor = "";
+    });
+  } catch (error) {
+    console.error("Could not load official speed camera data:", error);
+    cameraDataStatus.textContent = "資料載入失敗，請稍後重新整理";
+  }
+}
+
 function clearRouteDisplay() {
   const source = map.getSource(routeSourceId);
   if (source) {
@@ -164,17 +404,28 @@ function clearRouteDisplay() {
     });
   }
   plannedRoute = null;
+  routeOptions = [];
   isNavigating = false;
   navigationProgressMeters = 0;
+  routeDeviationFixCount = 0;
+  routeReplanPending = false;
   routeSummary.hidden = true;
   routeOptionsList.replaceChildren();
-  startNavigationButton.hidden = true;
   navigationGuidance.hidden = true;
   navigationBar.hidden = false;
   searchLauncher.hidden = false;
   routePanel.hidden = false;
   searchStatusElement.hidden = true;
   searchResultsElement.hidden = true;
+  if (plannedRoute) {
+    map.getSource(routeSourceId)?.setData({
+      type: "Feature",
+      properties: {},
+      geometry: plannedRoute.data.geometry
+    });
+  }
+  planRouteButton.textContent = "規劃路線";
+  planRouteButton.disabled = !gpsPositionValid;
 }
 
 function setEndpoint(type, point) {
@@ -208,7 +459,7 @@ function setEndpoint(type, point) {
   routeMarkers[type] = new maplibregl.Marker({ element: markerElement, anchor: "center" })
     .setLngLat(endpoint.coordinates)
     .addTo(map);
-  planRouteButton.disabled = !startPoint || !endPoint;
+  planRouteButton.disabled = !gpsPositionValid || !endPoint;
 }
 
 function normalizeSearchText(value) {
@@ -226,17 +477,126 @@ function isExactSearchMatch(result, query) {
     .some((value) => normalizeSearchText(String(value)) === normalizedQuery);
 }
 
+function rememberDestination(label, coordinates) {
+  recentDestinations = [
+    { label, coordinates, savedAt: Date.now() },
+    ...recentDestinations.filter((item) => item.label !== label)
+  ].slice(0, 8);
+  try {
+    localStorage.setItem("routetw-recent-destinations", JSON.stringify(recentDestinations));
+  } catch (error) {
+    console.error("Could not save recent destinations:", error);
+  }
+}
+
+function renderRecentDestinations() {
+  historyList.replaceChildren();
+  if (recentDestinations.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "history-empty";
+    empty.textContent = "尚無最近行程";
+    historyList.append(empty);
+    return;
+  }
+
+  recentDestinations.forEach((destination) => {
+    const item = document.createElement("button");
+    item.className = "history-item";
+    item.type = "button";
+    item.textContent = destination.label;
+    item.addEventListener("click", async () => {
+      historyDialog.close();
+      endpointValidationController?.abort();
+      const controller = new AbortController();
+      endpointValidationController = controller;
+      setSearchStatus("正在確認最近目的地是否位於台澎金馬…");
+      try {
+        if (!await isTaiwanCoordinate(destination.coordinates, controller.signal)) {
+          setSearchStatus("最近目的地不在台灣、澎湖、金門或馬祖境內，無法規劃路線。", "error");
+          return;
+        }
+        if (endpointValidationController !== controller) return;
+        setEndpoint("end", destination);
+        map.flyTo({ center: destination.coordinates, zoom: 15, essential: true });
+        planRoute();
+      } catch (error) {
+        if (error.name === "AbortError") return;
+        console.error("Recent destination validation failed:", error);
+        setSearchStatus("目前無法驗證最近目的地，請稍後再試。", "error");
+      } finally {
+        if (endpointValidationController === controller) {
+          endpointValidationController = null;
+        }
+      }
+    });
+    historyList.append(item);
+  });
+}
+
+try {
+  const savedDestinations = JSON.parse(localStorage.getItem("routetw-recent-destinations") || "[]");
+  recentDestinations = Array.isArray(savedDestinations)
+    ? savedDestinations.filter((item) =>
+      typeof item.label === "string" &&
+      Array.isArray(item.coordinates) &&
+      item.coordinates.length === 2 &&
+      item.coordinates.every(Number.isFinite)
+    ).slice(0, 8)
+    : [];
+} catch (error) {
+  console.error("Could not load recent destinations:", error);
+}
+
+document.querySelector("#open-settings").addEventListener("click", () => settingsDialog.showModal());
+document.querySelector("#open-history").addEventListener("click", () => {
+  renderRecentDestinations();
+  historyDialog.showModal();
+});
+document.querySelectorAll("[data-close-dialog]").forEach((button) => {
+  button.addEventListener("click", () => document.querySelector(`#${button.dataset.closeDialog}`).close());
+});
+document.querySelector("#voice-reminders-enabled").addEventListener("change", (event) => {
+  speechRemindersEnabled = event.currentTarget.checked;
+  if (!speechRemindersEnabled && "speechSynthesis" in window) window.speechSynthesis.cancel();
+});
+document.querySelector("#recenter-map").addEventListener("click", () => {
+  if (!gpsPositionValid || !currentCoordinates) {
+    setSearchStatus("目前尚未取得有效 GPS 位置。", "error");
+    return;
+  }
+  map.flyTo({
+    center: currentCoordinates,
+    zoom: isNavigating ? 19.25 : 16,
+    bearing: Number.isFinite(currentGpsHeadingDegrees) ? currentGpsHeadingDegrees : map.getBearing(),
+    essential: true
+  });
+});
+
 function displaySearchResults(results, query) {
   const rankedResults = results
-    .map((result, index) => ({ result, index, exact: isExactSearchMatch(result, query) }))
-    .sort((left, right) => Number(right.exact) - Number(left.exact) || left.index - right.index);
+    .map((result, index) => {
+      const coordinates = [Number(result.lon), Number(result.lat)];
+      return {
+        result,
+        index,
+        exact: isExactSearchMatch(result, query),
+        distance: currentCoordinates && coordinates.every(Number.isFinite)
+          ? distanceBetweenCoordinates(currentCoordinates, coordinates)
+          : null
+      };
+    })
+    .sort((left, right) =>
+      left.distance !== null && right.distance !== null
+        ? left.distance - right.distance || Number(right.exact) - Number(left.exact) || left.index - right.index
+        : Number(right.exact) - Number(left.exact) || left.index - right.index
+    );
   const exactCount = rankedResults.filter((item) => item.exact).length;
-  searchResultsHeading.textContent = exactCount
-    ? `找到 ${results.length} 筆結果，其中 ${exactCount} 筆完全符合「${query}」`
-    : `找到 ${results.length} 筆相近結果，未找到完全相同的名稱或地址`;
+  searchResultsHeading.textContent = currentCoordinates
+    ? `由近到遠排列，共 ${results.length} 筆結果${exactCount ? `，${exactCount} 筆完全符合「${query}」` : ""}`
+    : `共 ${results.length} 筆結果；取得 GPS 後可依距離排序${exactCount ? `，${exactCount} 筆完全符合「${query}」` : ""}`;
   searchResultsList.replaceChildren();
 
-  rankedResults.forEach(({ result, exact }) => {
+  rankedResults.forEach(({ result, exact, distance }) => {
     const item = document.createElement("button");
     item.className = "search-result";
     item.type = "button";
@@ -264,7 +624,14 @@ function displaySearchResults(results, query) {
     const address = document.createElement("span");
     address.className = "search-result-address";
     address.textContent = result.display_name || "台灣地點";
-    copy.append(name, address);
+    if (distance !== null) {
+      const distanceLabel = document.createElement("span");
+      distanceLabel.className = "search-result-distance";
+      distanceLabel.textContent = `距離目前位置 ${formatDistance(distance)}`;
+      copy.append(name, address, distanceLabel);
+    } else {
+      copy.append(name, address);
+    }
     item.append(icon, copy);
     item.addEventListener("click", () => {
       const coordinates = [Number(result.lon), Number(result.lat)];
@@ -276,8 +643,9 @@ function displaySearchResults(results, query) {
       const label = result.name || result.display_name || query;
       searchDialog.close();
       setEndpoint("end", { coordinates, label });
+      rememberDestination(label, coordinates);
       map.flyTo({ center: coordinates, zoom: 15, essential: true });
-      setSearchStatus(`已設定目的地：${label}`);
+      planRoute();
     });
     searchResultsList.append(item);
   });
@@ -365,11 +733,17 @@ function renderRoute(data, routeIndex = 0) {
       stepOffset += Number(step.distance) || 0;
     }
   }
-  plannedRoute = { data, maneuvers };
+  const geometryLengthMeters = data.geometry.coordinates.slice(1).reduce(
+    (length, coordinate, index) =>
+      length + distanceBetweenCoordinates(data.geometry.coordinates[index], coordinate),
+    0
+  );
+  plannedRoute = { data, maneuvers, geometryLengthMeters };
   navigationProgressMeters = 0;
   isNavigating = false;
   navigationGuidance.hidden = true;
-  startNavigationButton.hidden = false;
+  planRouteButton.textContent = "開始導航";
+  planRouteButton.disabled = false;
   const coordinates = data.geometry.coordinates;
   const bounds = coordinates.reduce(
     (result, coordinate) => result.extend(coordinate),
@@ -379,6 +753,7 @@ function renderRoute(data, routeIndex = 0) {
 }
 
 function displayRouteOptions(routes) {
+  routeOptions = routes;
   routeOptionsList.replaceChildren();
 
   routes.forEach((route, index) => {
@@ -402,6 +777,8 @@ function displayRouteOptions(routes) {
   });
 
   renderRoute(routes[0], 0);
+  planRouteButton.textContent = "開始導航";
+  planRouteButton.disabled = false;
 }
 
 function distanceBetweenCoordinates(first, second) {
@@ -451,6 +828,7 @@ function projectOntoRoute(point, coordinates) {
   let traversedMeters = 0;
   let closestDistance = Infinity;
   let closestProgress = 0;
+  let closestCoordinate = coordinates[0];
 
   for (let index = 1; index < coordinates.length; index += 1) {
     const start = coordinates[index - 1];
@@ -477,11 +855,272 @@ function projectOntoRoute(point, coordinates) {
     if (distance < closestDistance) {
       closestDistance = distance;
       closestProgress = traversedMeters + ratio * segmentLength;
+      closestCoordinate = [
+        start[0] + ratio * (end[0] - start[0]),
+        start[1] + ratio * (end[1] - start[1])
+      ];
     }
     traversedMeters += segmentLength;
   }
 
-  return closestProgress;
+  return {
+    progressMeters: closestProgress,
+    distanceMeters: closestDistance,
+    coordinate: closestCoordinate
+  };
+}
+
+function trimRouteAtProgress(coordinates, progressMeters) {
+  let traversedMeters = 0;
+  const remaining = [];
+
+  for (let index = 1; index < coordinates.length; index += 1) {
+    const start = coordinates[index - 1];
+    const end = coordinates[index];
+    const segmentLength = distanceBetweenCoordinates(start, end);
+    if (traversedMeters + segmentLength >= progressMeters) {
+      const ratio = segmentLength === 0
+        ? 1
+        : Math.max(0, Math.min(1, (progressMeters - traversedMeters) / segmentLength));
+      remaining.push([
+        start[0] + ratio * (end[0] - start[0]),
+        start[1] + ratio * (end[1] - start[1])
+      ], ...coordinates.slice(index + 1));
+      break;
+    }
+    traversedMeters += segmentLength;
+  }
+
+  if (remaining.length > 1) return remaining;
+  const lastCoordinate = coordinates.at(-1);
+  return [lastCoordinate, lastCoordinate];
+}
+
+function speakNavigationMessage(message) {
+  if (!speechRemindersEnabled || !gpsPositionValid || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(message);
+  utterance.lang = "zh-TW";
+  const taiwanVoice = window.speechSynthesis.getVoices()
+    .find((voice) => voice.lang.toLowerCase() === "zh-tw");
+  if (taiwanVoice) utterance.voice = taiwanVoice;
+  window.speechSynthesis.speak(utterance);
+}
+
+function getRoadIdentifiers(value) {
+  const normalized = String(value || "")
+    .normalize("NFKC")
+    .replace(/\s+/g, "")
+    .replace(/臺/g, "台");
+  const identifiers = new Set();
+  for (const match of normalized.matchAll(/國道(?:一|二|三|四|五|六|七|八|十|\d+|[１２３４５６７８９０]+)(?:號)?/g)) {
+    identifiers.add(`國道${match[0].replace(/\D/g, "") || match[0].replace(/國道|號/g, "")}`);
+  }
+  for (const match of normalized.matchAll(/(?:台|縣道|市道)(\d+)([甲乙丙丁])?/g)) {
+    identifiers.add(`${match[0].startsWith("台") ? "台" : match[0].startsWith("縣道") ? "縣道" : "市道"}${match[1]}${match[2] || ""}`);
+  }
+  return identifiers;
+}
+
+function isExpressway(value) {
+  const text = String(value || "").normalize("NFKC").replace(/\s+/g, "");
+  return /國道|高速公路|快速道路|快速公路|快速路/.test(text) ||
+    /(?:台|臺)(?:61|62|64|65|66|68|72|74|76|78|82|84|86|88)(?:線|甲|乙)?/.test(text);
+}
+
+function closestRouteStep(point, route) {
+  let closest = null;
+  for (const leg of route.legs || []) {
+    for (const step of leg.steps || []) {
+      const coordinates = step.geometry?.coordinates;
+      if (!Array.isArray(coordinates) || coordinates.length < 2) continue;
+      const projection = projectOntoRoute(point, coordinates);
+      if (!closest || projection.distanceMeters < closest.distanceMeters) {
+        closest = { step, distanceMeters: projection.distanceMeters };
+      }
+    }
+  }
+  return closest;
+}
+
+function directionAllowsCamera(direction, heading) {
+  const text = String(direction || "").normalize("NFKC").replace(/\s+/g, "");
+  if (/雙向/.test(text)) return true;
+  if (!Number.isFinite(heading)) return null;
+  const pairs = [
+    [/北向南|北往南|南下|往南|南向/, 180],
+    [/南向北|南往北|北上|往北|北向/, 0],
+    [/東向西|東往西|往西|西向/, 270],
+    [/西向東|西往東|往東|東向/, 90],
+    [/東北向西南|東北往西南/, 225],
+    [/西南向東北|西南往東北/, 45],
+    [/東南向西北|東南往西北/, 315],
+    [/西北向東南|西北往東南/, 135]
+  ];
+  const match = pairs.find(([pattern]) => pattern.test(text));
+  if (!match) return null;
+  const difference = Math.abs(((heading - match[1] + 540) % 360) - 180);
+  return difference <= 55;
+}
+
+function canMatchCameraToRoute(camera, route) {
+  const coordinates = camera.geometry.coordinates;
+  const closest = closestRouteStep(coordinates, route);
+  if (!closest || closest.distanceMeters > 30) return { confirmed: false };
+
+  const cameraRoads = getRoadIdentifiers(
+    `${camera.properties.city} ${camera.properties.address}`
+  );
+  const routeRoads = getRoadIdentifiers(`${closest.step.ref || ""} ${closest.step.name || ""}`);
+  if (cameraRoads.size === 0 || routeRoads.size === 0) {
+    return { confirmed: false, step: closest.step, distanceMeters: closest.distanceMeters };
+  }
+  const sameRoad = [...cameraRoads].some((road) => routeRoads.has(road));
+  const cameraRoadText = `${camera.properties.address || ""} ${camera.properties.direction || ""}`;
+  const routeRoadText = `${closest.step.ref || ""} ${closest.step.name || ""}`;
+  return {
+    confirmed: sameRoad,
+    step: closest.step,
+    distanceMeters: closest.distanceMeters,
+    roadLevelConfirmed: sameRoad &&
+      isExpressway(cameraRoadText) &&
+      isExpressway(routeRoadText)
+  };
+}
+
+function turnReminderThresholds(step) {
+  if (step.maneuver?.type === "on ramp" || step.maneuver?.type === "off ramp") {
+    return [500, 200];
+  }
+  return isExpressway(`${step.ref || ""} ${step.name || ""}`)
+    ? [2000, 1000, 600, 300, 100]
+    : [500, 200];
+}
+
+function announceUpcomingManeuver(item, distanceMeters) {
+  if (!["left", "right"].some((side) => item.step.maneuver?.modifier?.includes(side))) return;
+  const thresholds = turnReminderThresholds(item.step);
+  const key = `turn:${item.offset}`;
+  const previousDistance = lastGuidanceDistances.get(key) ?? Infinity;
+  for (const threshold of thresholds) {
+    const reminderKey = `${key}:${threshold}`;
+    if (previousDistance > threshold && distanceMeters <= threshold && !lastGuidanceDistances.has(reminderKey)) {
+      speakNavigationMessage(`${formatDistance(threshold)}後${item.step.maneuver.modifier.includes("left") ? "左轉" : "右轉"}。`);
+      lastGuidanceDistances.set(reminderKey, true);
+    }
+  }
+  lastGuidanceDistances.set(key, distanceMeters);
+}
+
+function clearCameraAlert() {
+  activeCameraAlert = null;
+  cameraAlertClosestDistance = Infinity;
+  cameraAlert.hidden = true;
+}
+
+function updateSpeedCameraAlerts(coordinates) {
+  if (!gpsPositionValid || !isNavigating || !plannedRoute || speedCameraFeatures.length === 0) {
+    clearCameraAlert();
+    return;
+  }
+
+  const candidates = speedCameraFeatures
+    .map((feature) => ({
+      feature,
+      distance: distanceBetweenCoordinates(coordinates, feature.geometry.coordinates)
+    }))
+    .filter(({ distance }) => distance <= 2200)
+    .sort((left, right) => left.distance - right.distance);
+
+  let nearestConfirmed = null;
+  let nearestUncertain = null;
+  for (const candidate of candidates) {
+    const match = canMatchCameraToRoute(candidate.feature, plannedRoute.data);
+    if (!match.confirmed || !match.roadLevelConfirmed) {
+      if (match.step && !nearestUncertain) nearestUncertain = { ...candidate, match };
+      continue;
+    }
+    const directionMatch = directionAllowsCamera(
+      candidate.feature.properties.direction,
+      currentGpsHeadingDegrees
+    );
+    if (directionMatch === false) continue;
+    if (directionMatch === null) {
+      if (!nearestUncertain) nearestUncertain = { ...candidate, match };
+      continue;
+    }
+    nearestConfirmed = { ...candidate, match };
+    break;
+  }
+
+  if (!nearestConfirmed) {
+    if (nearestUncertain && nearestUncertain.distance <= 600) {
+      renderCameraAlert(nearestUncertain, true);
+      cameraAlert.hidden = false;
+    } else {
+      clearCameraAlert();
+    }
+    return;
+  }
+
+  const { feature, distance, match } = nearestConfirmed;
+  const properties = feature.properties;
+  const roadDescription = `${match.step.ref || ""} ${match.step.name || ""}`;
+  const isHighway = isExpressway(roadDescription) || isExpressway(properties.address);
+  const thresholds = isHighway ? [600, 200] : [500, 200];
+  const previousDistance = lastCameraDistanceById.get(feature.id) ?? Infinity;
+  let announcedThreshold = null;
+  for (const threshold of thresholds) {
+    const reminderKey = `${feature.id}:${threshold}`;
+    if (previousDistance > threshold && distance <= threshold && !lastGuidanceDistances.has(reminderKey)) {
+      announcedThreshold = threshold;
+      lastGuidanceDistances.set(reminderKey, true);
+      const typeText = properties.cameraType === "interval" ? "區間測速資料點" : "固定式測速照相";
+      const limitText = Number.isFinite(properties.speedLimitKph)
+        ? `速限 ${properties.speedLimitKph} 公里`
+        : "官方未提供速限";
+      speakNavigationMessage(`前方${formatDistance(threshold)}有${typeText}，${limitText}。`);
+    }
+  }
+  lastCameraDistanceById.set(feature.id, distance);
+  renderCameraAlert({ feature, distance, match, isHighway }, false);
+
+  const alertRange = thresholds[0];
+  if (distance > alertRange && activeCameraAlert?.id !== feature.id) {
+    clearCameraAlert();
+    return;
+  }
+  if (activeCameraAlert?.id === feature.id) {
+    cameraAlertClosestDistance = Math.min(cameraAlertClosestDistance, distance);
+    if (distance > cameraAlertClosestDistance + 80) {
+      clearCameraAlert();
+      return;
+    }
+  } else {
+    activeCameraAlert = feature;
+    cameraAlertClosestDistance = distance;
+  }
+  if (announcedThreshold !== null || distance <= alertRange) cameraAlert.hidden = false;
+}
+
+function renderCameraAlert(candidate, uncertain) {
+  const { feature, distance, match } = candidate;
+  const properties = feature.properties;
+  cameraAlertTitle.textContent = properties.cameraType === "interval" ? "區間測速資料點" : "固定式測速照相";
+  cameraAlertDistance.textContent = `距離 ${formatDistance(distance)}`;
+  cameraAlertSpeedLimit.textContent = Number.isFinite(properties.speedLimitKph)
+    ? `速限 ${properties.speedLimitKph} 公里/小時`
+    : "速限：官方未提供";
+  cameraAlertCurrentSpeed.textContent = Number.isFinite(currentSpeedKph)
+    ? `目前速度 ${Math.round(currentSpeedKph)} 公里/小時`
+    : "目前速度：GPS 未回報";
+  const intervalNotice = properties.cameraType === "interval" ? "官方只提供區間資料點，非區間端點。" : "";
+  const roadNotice = match?.roadLevelConfirmed
+    ? ""
+    : "道路層級未確認";
+  const directionNotice = uncertain ? "道路或行駛方向未確認，暫不語音提醒。" : "";
+  cameraAlertCertainty.textContent = [roadNotice, directionNotice, intervalNotice].filter(Boolean).join(" ");
+  cameraAlert.dataset.state = uncertain ? "uncertain" : "confirmed";
 }
 
 function maneuverDescription(step) {
@@ -525,11 +1164,36 @@ function updateNavigationGuidance(coordinates) {
   if (!plannedRoute || !isNavigating) return;
 
   const route = plannedRoute.data;
-  const projectedProgress = projectOntoRoute(coordinates, route.geometry.coordinates);
-  navigationProgressMeters = Math.max(navigationProgressMeters, projectedProgress);
-  const remainingMeters = Math.max(0, route.distance - navigationProgressMeters);
-  const remainingSeconds = route.distance > 0
-    ? route.duration * remainingMeters / route.distance
+  const projection = projectOntoRoute(coordinates, route.geometry.coordinates);
+  const deviationThreshold = Math.max(45, Math.min(120, currentAccuracyMeters ? currentAccuracyMeters * 1.5 : 45));
+  if (projection.distanceMeters > deviationThreshold) {
+    routeDeviationFixCount += 1;
+    if (routeDeviationFixCount >= 2 && !routeReplanPending && !routeRequestController) {
+      routeReplanPending = true;
+      setTimeout(() => {
+        if (!gpsPositionValid || !isNavigating || !plannedRoute) {
+          routeReplanPending = false;
+          return;
+        }
+        const latestProjection = projectOntoRoute(currentCoordinates, plannedRoute.data.geometry.coordinates);
+        if (latestProjection.distanceMeters > deviationThreshold) {
+          lastGuidanceDistances.clear();
+          lastCameraDistanceById.clear();
+          planRoute({ automatic: true });
+        } else {
+          routeReplanPending = false;
+          routeDeviationFixCount = 0;
+        }
+      }, 100);
+    }
+  } else {
+    routeDeviationFixCount = 0;
+  }
+
+  navigationProgressMeters = Math.max(navigationProgressMeters, projection.progressMeters);
+  const remainingMeters = Math.max(0, plannedRoute.geometryLengthMeters - navigationProgressMeters);
+  const remainingSeconds = plannedRoute.geometryLengthMeters > 0
+    ? route.duration * remainingMeters / plannedRoute.geometryLengthMeters
     : 0;
   const nextManeuver = plannedRoute.maneuvers.find(
     (item) => item.offset > navigationProgressMeters + 20
@@ -556,13 +1220,40 @@ function updateNavigationGuidance(coordinates) {
 
   guidanceRemainingDistance.textContent = formatDistance(remainingMeters);
   guidanceRemainingTime.textContent = formatDuration(remainingSeconds);
-  map.jumpTo({ center: coordinates });
+  const source = map.getSource(routeSourceId);
+  if (source) {
+    source.setData({
+      type: "Feature",
+      properties: {},
+      geometry: {
+        type: "LineString",
+        coordinates: trimRouteAtProgress(route.geometry.coordinates, navigationProgressMeters)
+      }
+    });
+  }
+  if (gpsPositionValid) {
+    const cameraBearing = Number.isFinite(currentGpsHeadingDegrees)
+      ? currentGpsHeadingDegrees
+      : routeBearingAtProgress(navigationProgressMeters);
+    map.jumpTo({ center: coordinates, zoom: 19.25, bearing: cameraBearing });
+  }
+  updateSpeedCameraAlerts(coordinates);
+  if (nextManeuver) {
+    announceUpcomingManeuver(
+      nextManeuver,
+      Math.max(0, nextManeuver.offset - navigationProgressMeters)
+    );
+  }
 }
 
 function stopNavigation() {
   isNavigating = false;
+  routeReplanPending = false;
+  routeDeviationFixCount = 0;
   navigationGuidance.hidden = true;
-  startNavigationButton.hidden = !plannedRoute;
+  planRouteButton.textContent = plannedRoute ? "開始導航" : "規劃路線";
+  planRouteButton.hidden = false;
+  cameraAlert.hidden = true;
   navigationBar.hidden = false;
   routePanel.hidden = false;
   searchLauncher.hidden = false;
@@ -570,25 +1261,39 @@ function stopNavigation() {
   searchResultsElement.hidden = true;
 }
 
-startNavigationButton.addEventListener("click", () => {
+function startNavigation() {
   if (!plannedRoute) return;
-  if (!currentCoordinates || locationWatchId === null) {
+  if (!currentCoordinates || !gpsPositionValid || locationWatchId === null) {
     setSearchStatus("請先取得 GPS 目前位置，再開始導航。", "error");
     return;
   }
 
+  lastGuidanceDistances.clear();
+  lastCameraDistanceById.clear();
+  routeDeviationFixCount = 0;
+  routeReplanPending = false;
   isNavigating = true;
   navigationProgressMeters = 0;
   navigationGuidance.hidden = false;
-  startNavigationButton.hidden = true;
+  planRouteButton.textContent = "開始導航";
+  planRouteButton.hidden = true;
   setSearchStatus("導航已開始，請依照畫面上的轉彎指示行駛。");
   navigationBar.hidden = true;
   searchLauncher.hidden = true;
   routePanel.hidden = true;
   searchStatusElement.hidden = true;
   searchResultsElement.hidden = true;
+  if (currentCoordinates) {
+    map.jumpTo({
+      center: currentCoordinates,
+      zoom: 19.25,
+      bearing: Number.isFinite(currentGpsHeadingDegrees)
+        ? currentGpsHeadingDegrees
+        : routeBearingAtProgress(0)
+    });
+  }
   updateNavigationGuidance(currentCoordinates);
-});
+}
 
 document.querySelector("#stop-navigation").addEventListener("click", () => {
   stopNavigation();
@@ -637,17 +1342,18 @@ map.on("click", async (event) => {
   }
 });
 
-planRouteButton.addEventListener("click", async () => {
+async function planRoute({ automatic = false } = {}) {
   if (!endPoint || planRouteButton.disabled) return;
-  if (!currentCoordinates) {
+  if (!currentCoordinates || !gpsPositionValid) {
     setSearchStatus("請先取得 GPS 目前位置，才能規劃路線。", "error");
     return;
   }
 
-  setEndpoint("start", {
+  startPoint = {
     coordinates: currentCoordinates,
     label: "GPS 目前位置"
-  });
+  };
+  startPointLabel.textContent = startPoint.label;
   routeRequestController?.abort();
   const controller = new AbortController();
   routeRequestController = controller;
@@ -655,7 +1361,7 @@ planRouteButton.addEventListener("click", async () => {
   const requestedEnd = endPoint;
   planRouteButton.disabled = true;
   planRouteButton.setAttribute("aria-busy", "true");
-  setSearchStatus("正在確認起點範圍並規劃最快陸路…");
+  setSearchStatus(automatic ? "正在依目前位置重新規劃路線…" : "正在確認起點範圍並規劃最快陸路…");
 
   try {
     if (!await isTaiwanCoordinate(requestedStart.coordinates, controller.signal)) {
@@ -725,7 +1431,12 @@ planRouteButton.addEventListener("click", async () => {
 
     if (startPoint !== requestedStart || endPoint !== requestedEnd) return;
     displayRouteOptions(routes);
-    setSearchStatus(`已提供 ${routes.length} 條路線，請選擇後開始導航。`);
+    if (automatic) {
+      setSearchStatus("已依目前位置重新規劃並開始導航。");
+      startNavigation();
+    } else {
+      setSearchStatus(`已提供 ${routes.length} 條路線，請選擇後開始導航。`);
+    }
   } catch (error) {
     if (error.name === "AbortError") return;
     console.error("Route planning failed:", error);
@@ -740,9 +1451,18 @@ planRouteButton.addEventListener("click", async () => {
   } finally {
     if (routeRequestController === controller) {
       routeRequestController = null;
-      planRouteButton.disabled = !startPoint || !endPoint;
+      planRouteButton.disabled = !gpsPositionValid || !endPoint;
       planRouteButton.removeAttribute("aria-busy");
     }
+    if (automatic) routeReplanPending = false;
+  }
+}
+
+planRouteButton.addEventListener("click", () => {
+  if (plannedRoute) {
+    startNavigation();
+  } else {
+    planRoute();
   }
 });
 
@@ -806,8 +1526,32 @@ searchForm.addEventListener("submit", async (event) => {
 function handleLocationSuccess(position) {
   const coordinates = [position.coords.longitude, position.coords.latitude];
   const isFirstLocation = currentLocationMarker === null;
+  lastGpsPositionAt = Date.now();
+  gpsPositionValid = true;
+  currentAccuracyMeters = Number.isFinite(position.coords.accuracy)
+    ? position.coords.accuracy
+    : null;
+  currentSpeedKph = Number.isFinite(position.coords.speed) && position.coords.speed >= 0
+    ? position.coords.speed * 3.6
+    : null;
+  currentGpsHeadingDegrees = Number.isFinite(position.coords.heading) && position.coords.heading >= 0
+    ? position.coords.heading
+    : null;
   gpsPromptDismissed = false;
   clearTimeout(gpsPromptTimer);
+  clearTimeout(gpsStaleTimer);
+  gpsStaleTimer = setTimeout(() => {
+    if (Date.now() - lastGpsPositionAt >= 15000) {
+      gpsPositionValid = false;
+      currentSpeedKph = null;
+      currentGpsHeadingDegrees = null;
+      cameraAlert.hidden = true;
+      activeCameraAlert = null;
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      setSearchStatus("GPS 訊號中斷，測速距離與語音提醒已暫停。", "error");
+      planRouteButton.disabled = true;
+    }
+  }, 15000);
   if (gpsDialog.open) gpsDialog.close();
   const reportedHeading = position.coords.heading;
   if (Number.isFinite(reportedHeading) && reportedHeading >= 0) {
@@ -819,6 +1563,8 @@ function handleLocationSuccess(position) {
     currentHeadingDegrees = bearingBetweenCoordinates(previousGpsCoordinates, coordinates);
   } else if (isNavigating) {
     currentHeadingDegrees = routeBearingAtProgress(navigationProgressMeters);
+  } else {
+    currentHeadingDegrees = null;
   }
   currentCoordinates = coordinates;
   previousGpsCoordinates = coordinates;
@@ -826,6 +1572,11 @@ function handleLocationSuccess(position) {
   if (currentLocationMarker === null) {
     const markerElement = document.createElement("div");
     markerElement.className = "current-location-marker";
+    const vehicleIcon = document.createElement("img");
+    vehicleIcon.src = "./assets/vehicle-icon.png";
+    vehicleIcon.alt = "";
+    vehicleIcon.setAttribute("aria-hidden", "true");
+    markerElement.append(vehicleIcon);
     currentLocationMarker = new maplibregl.Marker({
       element: markerElement
     })
@@ -834,6 +1585,11 @@ function handleLocationSuccess(position) {
   } else {
     currentLocationMarker.setLngLat(coordinates);
   }
+  const vehicleIcon = currentLocationMarker.getElement().querySelector("img");
+  if (vehicleIcon) {
+    vehicleIcon.style.transform = `rotate(${Number.isFinite(currentHeadingDegrees) ? currentHeadingDegrees : 0}deg)`;
+  }
+  planRouteButton.disabled = !endPoint || !gpsPositionValid;
 
   if (isFirstLocation) {
     setEndpoint("start", {
@@ -857,6 +1613,14 @@ function showGpsDialog(message = "RouteTW 需要 GPS 定位目前位置，才能
 }
 
 function handleLocationError(error) {
+  gpsPositionValid = false;
+  currentSpeedKph = null;
+  currentGpsHeadingDegrees = null;
+  clearTimeout(gpsStaleTimer);
+  cameraAlert.hidden = true;
+  activeCameraAlert = null;
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  planRouteButton.disabled = true;
   if (error.code === error.PERMISSION_DENIED) {
     if (locationWatchId !== null) {
       navigator.geolocation.clearWatch(locationWatchId);
@@ -894,7 +1658,7 @@ function startLocationTracking() {
     handleLocationError,
     {
       enableHighAccuracy: true,
-      timeout: 60000,
+      timeout: 15000,
       maximumAge: 0
     }
   );
